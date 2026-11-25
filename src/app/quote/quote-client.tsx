@@ -31,7 +31,6 @@ const ACTIVE_REVISION_KEY = "pouch-active-quotation-revision-v1";
 import type { PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import type { CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import type { CalculationInput } from "@/lib/calculation";
-import { generateStandardQuotationPdf, type StandardQuotePdfModel } from "@/lib/standard-quote-pdf";
 
 type QuoteForm = {
   quotationNumber: string;
@@ -142,17 +141,69 @@ async function fetchBinary(url: string): Promise<ArrayBuffer | null> {
   }
 }
 
-async function generateVectorQuotationPdf(
-  model: StandardQuotePdfModel,
-  logoUrl?: string,
-): Promise<Blob> {
-  const [regular, bold, logo] = await Promise.all([
-    fetchBinary("/api/fonts/standard-quotation"),
-    fetchBinary("/api/fonts/standard-quotation?weight=bold"),
-    logoUrl ? fetchBinary(logoUrl) : Promise.resolve(null),
-  ]);
-  if (!regular || !bold) throw new QuotationPdfError("見積書用フォントを読み込めませんでした。もう一度お試しください。");
-  return generateStandardQuotationPdf(model, regular, bold, logo);
+async function generateQuotationPdfFromPreview(): Promise<Blob> {
+  const preview = document.getElementById("quote-preview");
+  if (!(preview instanceof HTMLElement)) {
+    throw new QuotationPdfError("見積書プレビューが見つかりませんでした。もう一度お試しください。");
+  }
+  const host = document.createElement("div");
+  host.id = "quote-pdf-capture-host";
+  const clone = preview.cloneNode(true) as HTMLElement;
+  const fitElement = preview.querySelector<HTMLElement>(".quote-a4-fit");
+  const rawFitScale = fitElement
+    ? Number.parseFloat(getComputedStyle(fitElement).getPropertyValue("--quote-a4-fit-scale")) || 1
+    : 1;
+  const fitScale = Math.min(rawFitScale, 1);
+  clone.style.setProperty("--quote-a4-fit-scale", fitScale.toString());
+  const cloneFit = clone.querySelector<HTMLElement>(".quote-a4-fit");
+  if (cloneFit) {
+    cloneFit.style.transformOrigin = "top left";
+    cloneFit.style.transform = `scale(${fitScale})`;
+    cloneFit.style.width = `${100 / fitScale}%`;
+    cloneFit.style.minHeight = "0";
+    cloneFit.style.height = `${100 / fitScale}%`;
+    cloneFit.style.overflow = "hidden";
+  }
+  clone.style.height = "296mm";
+  clone.style.minHeight = "0";
+  clone.style.overflow = "hidden";
+  clone.querySelectorAll(".sheet-editable").forEach((node) => {
+    (node as HTMLElement).style.background = "transparent";
+    (node as HTMLElement).style.borderBottomColor = "transparent";
+    (node as HTMLElement).style.boxShadow = "none";
+  });
+  host.appendChild(clone);
+  document.body.dataset.quotePdfCapture = "1";
+  document.body.appendChild(host);
+  await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
+  try {
+    const imported = await import("html2pdf.js/dist/html2pdf.min.js");
+    const html2pdf = imported.default;
+    (window as unknown as { __pouchHtml2Pdf?: typeof html2pdf }).__pouchHtml2Pdf = html2pdf;
+    const captured = await html2pdf().set({
+      margin: 0,
+      image: { type: "jpeg", quality: 0.98 },
+      html2canvas: {
+        scale: 2,
+        useCORS: true,
+        allowTaint: true,
+        backgroundColor: "#ffffff",
+        logging: false,
+        windowWidth: 794,
+        windowHeight: 1085,
+      },
+      jsPDF: { unit: "mm", format: "a4", orientation: "portrait", compress: true },
+      autoPaging: false,
+    }).from(clone).output("blob") as Blob;
+    const { PDFDocument } = await import("pdf-lib");
+    const pdf = await PDFDocument.load(new Uint8Array(await captured.arrayBuffer()));
+    if (pdf.getPageCount() > 1) throw new QuotationPdfError("見積書がA4 1枚に収まりませんでした。表示内容を確認して再度発行してください。");
+    const bytes = new Uint8Array(await pdf.save({ useObjectStreams: true }));
+    return new Blob([bytes], { type: "application/pdf" });
+  } finally {
+    host.remove();
+    delete document.body.dataset.quotePdfCapture;
+  }
 }
 
 async function getStoredQuotationPdf(
@@ -1083,125 +1134,7 @@ export default function PrintableQuotationPage({
         totalProfit: profitUnit.times(totals.quantity).toString(),
         recordedAt: new Date().toISOString(),
       };
-      const fillingSpec = calculationChecklistSnapshot
-        ? (calculationChecklistSnapshot.chambers && calculationChecklistSnapshot.chambers.length > 1
-          ? `${calculationChecklistSnapshot.chambers.map((chamber) => `${chamber.position}室:${chamber.liquidName} ${formatNumber(chamber.fillMl)}ml`).join("／")} ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`
-          : `${formatNumber(calculationChecklistSnapshot.fillMlPerChamber)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`)
-        : "-";
-      const bulkUsage = D(calculationChecklistSnapshot?.bulkUsageMl ?? "0").gt(0)
-        ? `${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? 0)}g（貴社ご支給ください）`
-        : null;
-      const skuSummary = calculationChecklistSnapshot?.skus?.length
-        ? calculationChecklistSnapshot.skus.map((sku, index) => `${form.skuNames[index]?.trim() || sku.name} ／ ${formatNumber(sku.quantity)}枚`).join("／")
-        : "-";
-      const quoteRows: StandardQuotePdfModel["rows"] = [];
-      if (D(shownTotals.bulkAmount).gt(0)) {
-        quoteRows.push({
-          name: form.bulkItemName,
-          description: form.bulkItemDescription,
-          unit: `${moneyDisplay(shownTotals.bulkUnit, form.bulkUnitDisplay, 2)} /g`,
-          quantity: `${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? 0)} g`,
-          amount: moneyDisplay(shownTotals.bulkAmount, form.bulkAmountDisplay),
-        });
-      }
-      quoteRows.push({
-        name: form.fillingItemName,
-        description: form.fillingItemDescription,
-        unit: moneyDisplay(shownTotals.fillingUnit, form.fillingUnitDisplay, 2),
-        quantity: `${formatNumber(form.quantity)} 枚`,
-        amount: moneyDisplay(shownTotals.fillingAmount, form.fillingAmountDisplay),
-      });
-      quoteRows.push({
-        name: form.filmItemName,
-        description: `印刷方式：${form.printingMethod === "gravure" ? "グラビア印刷" : "デジタル印刷"}${calculationChecklistSnapshot?.sascheCandidate ? `／採用条件：${formatNumber(calculationChecklistSnapshot.sascheCandidate.laneCount, 0)}丁・${formatNumber(calculationChecklistSnapshot.sascheCandidate.printTierM, 0)}m印刷・幅${formatNumber(calculationChecklistSnapshot.sascheCandidate.matchedWidthMm, 0)}mm` : ""}`,
-        unit: `${moneyDisplay(shownTotals.filmUnit, form.filmUnitDisplay, 2)} /m`,
-        quantity: `${formatNumber(form.filmOrderLengthM)} m`,
-        amount: moneyDisplay(shownTotals.filmAmount, form.filmAmountDisplay),
-      });
-      if (D(shownTotals.copperAmount).gt(0)) {
-        quoteRows.push({
-          name: form.copperItemName,
-          description: form.copperItemDescription,
-          unit: `${moneyDisplay(shownTotals.copperColorUnit, form.copperUnitDisplay, 0)} /色`,
-          quantity: `${formatNumber(form.copperColorCount)} 色`,
-          amount: moneyDisplay(shownTotals.copperAmount, form.copperAmountDisplay),
-        });
-      }
-      if (D(shownTotals.setupAmount).gt(0)) {
-        quoteRows.push({
-          name: form.setupItemName,
-          description: form.setupItemDescription,
-          unit: `${moneyDisplay(shownTotals.setupUnit, form.setupUnitDisplay, 2)} /個`,
-          quantity: `${formatNumber(form.setupQuantity)} 個`,
-          amount: moneyDisplay(shownTotals.setupAmount, form.setupAmountDisplay),
-        });
-      }
-      if (D(shownTotals.customAmount).gt(0)) {
-        quoteRows.push({
-          name: form.customItemName,
-          description: form.customItemDescription,
-          unit: `${moneyDisplay(shownTotals.customUnit, undefined, 2)} /個`,
-          quantity: `${formatNumber(form.customQuantity)} 個`,
-          amount: moneyDisplay(shownTotals.customAmount, undefined, 2),
-        });
-      }
-      if (shownTotals.adjustment !== "-") {
-        quoteRows.push({
-          name: form.roundingItemName,
-          description: form.roundingItemDescription,
-          unit: "-",
-          quantity: "-",
-          amount: moneyDisplay(shownTotals.adjustment, form.adjustmentDisplay),
-        });
-      }
-      const quotationPdfModel: StandardQuotePdfModel = {
-        issuerName: form.issuerName,
-        issuerEnglishName: form.issuerEnglishName,
-        issuerPostalCode: form.issuerPostalCode,
-        issuerAddress: form.issuerAddress,
-        issuerTelephone: form.issuerTelephone,
-        issuerWebsite: form.issuerWebsite,
-        documentEnglish: form.documentEnglish,
-        documentHeading: form.documentHeading,
-        quotationNumber: form.quotationNumber,
-        issueDate: form.issueDate,
-        customerPostalCode: form.customerPostalCode,
-        customerAddress: form.customerAddress,
-        customerName: form.customerName,
-        customerContact: form.customerContact,
-        customerCode: form.customerCode,
-        customerEmail: form.customerEmail,
-        greeting: form.greeting,
-        productName: form.productName,
-        sizeSummary: form.sizeSummary,
-        quantity: formatNumber(form.quantity),
-        fillingSpec,
-        bulkUsage,
-        filmComposition: form.filmComposition || "PET12+AL7+PET12+LLDPE50μ",
-        skuSummary,
-        priceUnitLabel: "パウチ単価（金型・銅版除く／税抜）",
-        priceUnit: moneyDisplay(shownTotals.pouchPricePerPiece, undefined, 2),
-        taxIncludedLabel: "総費用込単価（金型・銅版含む／税抜）",
-        taxIncluded: moneyDisplay(shownTotals.pricePerPiece, form.pricePerPieceDisplay, 2),
-        rows: quoteRows,
-        subtotalLabel: form.subtotalLabel,
-        subtotal: moneyDisplay(shownTotals.subtotal, form.subtotalDisplay),
-        taxLabel: form.taxLabel || `消費税（${formatNumber(Number(form.taxRatePercent), 0)}%）`,
-        tax: moneyDisplay(shownTotals.tax, form.taxDisplay),
-        grandTotalLabel: form.grandTotalLabel,
-        grandTotal: moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay),
-        deliveryDate: deliveryDateForQuote,
-        paymentTerms: form.paymentTerms,
-        validUntil: form.validUntil,
-        notes: form.notes,
-        footerNote: form.footerNote,
-        footerCompanyName: form.issuerName,
-        footerEmail: issuerContact.email,
-        footerTelephone: issuerContact.telephone,
-        approverName: issuerContact.contactName,
-        sealText: form.sealText,
-      };
-      const pdfBlob = await generateVectorQuotationPdf(quotationPdfModel, ownerProfile?.logoUrl).catch((error: unknown) => {
+      const pdfBlob = await generateQuotationPdfFromPreview().catch((error: unknown) => {
         console.error("[quotation-pdf] PDF generation failed", error);
         throw new QuotationPdfError("見積書のA4 PDFを作成できませんでした。もう一度お試しください。");
       });
@@ -2377,7 +2310,7 @@ export default function PrintableQuotationPage({
                     <small className="price-unit"> /枚</small>
                   </strong>
                 </div>
-                <div className="price-card">
+                <div className="price-card price-card-primary">
                   <span className="price-label">総費用込単価</span>
                   <span className="price-condition">（金型・銅版含む／税抜）</span>
                   <strong data-testid="quote-price-per-piece">
@@ -2389,7 +2322,7 @@ export default function PrintableQuotationPage({
                   <span className="price-label">数量</span>
                   <strong className="price-value"><EditableText value={numberDisplay(form.quantity)} label="数量" className="money" onCommit={commitQuantity} /><small className="price-unit"> 枚</small></strong>
                 </div>
-                <div className="price-card">
+                <div className="price-card price-card-total">
                   <span className="price-label">税込合計</span>
                   <strong className="price-value"><EditableText value={moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay)} label="税込合計" className="money" onCommit={commitSheetGrandTotal} /></strong>
                 </div>

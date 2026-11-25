@@ -69,19 +69,19 @@ describe("end-to-end pricing integrity", () => {
   it("keeps sold-bulk quotations consistent from calculation to history (single liquid)", () => {
     const result = calculatePouchCost({ spec: spec({ bulkUnitPrice: "0.37" }), quantity: "10000", printingMethod: "digital" });
     const quote = calculateAutomaticQuotation(result, "0.4")!;
-    // 가공: (1연 가공 5.3 × 2 × 1.2) ÷ 0.6 = 21.2 → 디지털 잔액 배분 36.1.
+    // 가공: (1연 가공 5.3 × 2 × 1.2) ÷ 0.6 = 21.2 → 디지털 잔액 배분 35.2.
     expect(result.singleConnectedProcessingCostPerPiece).toBe("5.3");
     expect(quote.fillingSellingUnit.toNumber()).toBeCloseTo(21.2, 6);
     // 벌크: 원가 9.0 × 10,000 × 1.4 = 126,000 → 242,000g당 0.6원/g.
     expect(result.costPerPieceComponents.bulk).toBe("9");
     expect(quote.display.bulkUnit).toBe("0.6");
     expect(quote.display.bulkAmount).toBe("126000");
-    // 라인 구성: 충진 361,000 + 벌크 126,000 + 필름 360,000 = 847,000.
-    expect(quote.display.fillingUnit).toBe("36.1");
+    // 라인 구성: 충진 352,000 + 벌크 126,000 + 필름 315,000 = 793,000.
+    expect(quote.display.fillingUnit).toBe("35.2");
     expect(quote.display.filmUnit).toBe("450");
-    expect(quote.display.subtotal).toBe("847000");
-    expect(quote.display.tax).toBe("84700");
-    expect(quote.display.grandTotal).toBe("931700");
+    expect(quote.display.subtotal).toBe("793000");
+    expect(quote.display.tax).toBe("79300");
+    expect(quote.display.grandTotal).toBe("872300");
 
     const draft = buildQuotationDraft(result, {
       quotationNumber: "E2E",
@@ -130,8 +130,8 @@ describe("end-to-end pricing integrity", () => {
     expect(analysis.fillingCostUnit.eq("8.3")).toBe(true);
     expect(analysis.bulkCostUnit.eq("9")).toBe(true);
     expect(analysis.costUnit.eq(D("8.3").plus("9").plus(result.costPerPieceComponents.film))).toBe(true);
-    expect(analysis.subtotal.eq("847000")).toBe(true);
-    expect(analysis.grandTotal.eq("931700")).toBe(true);
+    expect(analysis.subtotal.eq("793000")).toBe(true);
+    expect(analysis.grandTotal.eq("872300")).toBe(true);
   });
 
   it("keeps chamber-specific liquid pricing and checklists consistent", () => {
@@ -152,7 +152,7 @@ describe("end-to-end pricing integrity", () => {
     expect(result.costPerPieceComponents.bulk).toBe("10.3");
     expect(quote.display.bulkUnit).toBe("0.8");
     expect(quote.display.bulkAmount).toBe("144200");
-    expect(quote.display.subtotal).toBe("865200");
+    expect(quote.display.subtotal).toBe("811200");
     // 속도는 병목(10ml) 기준 80/분 → 2연 2,400枚/h.
     expect(result.baseProductionSpeedPerMinute).toBe("80");
     expect(result.effectiveProductionSpeed).toBe("2400");
@@ -188,9 +188,9 @@ describe("end-to-end pricing integrity", () => {
     expect(result.costPerPieceComponents.bulk).toBe("0");
     expect(quote.display.bulkUnit).toBe("0");
     expect(quote.display.bulkAmount).toBe("0");
-    // 지급 시에도 충진(36.1)+필름(360,000) 합계는 정확히 유지.
-    expect(quote.display.fillingUnit).toBe("36.1");
-    expect(quote.display.subtotal).toBe("721000");
+    // 지급 시에도 충진(35.2)+필름(315,000) 합계는 정확히 유지.
+    expect(quote.display.fillingUnit).toBe("35.2");
+    expect(quote.display.subtotal).toBe("667000");
 
     const analysis = analyzeQuotation(historyRecord(result, {
       fillingCostPerPiece: "5.2",
@@ -206,7 +206,7 @@ describe("end-to-end pricing integrity", () => {
     }));
     expect(analysis.hasSeparatedBulkLine).toBe(true);
     expect(analysis.bulkAmount.toNumber()).toBe(0);
-    expect(analysis.subtotal.eq("721000")).toBe(true);
-    expect(analysis.grandTotal.eq("793100")).toBe(true);
+    expect(analysis.subtotal.eq("667000")).toBe(true);
+    expect(analysis.grandTotal.eq("733700")).toBe(true);
   });
 });

@@ -662,7 +662,7 @@ describe("quotation UI", () => {
     expect(screen.getByTestId("shortage-candidate-warning")).toHaveTextContent("左側入力へ反映");
   });
 
-  it("progressively discloses and keeps a selected shortage reference accessible", async () => {
+  it("keeps a capacity-short digital plan selectable with an explicit warning", async () => {
     const user = userEvent.setup();
     render(<QuotationPage />);
     const input = {
@@ -675,8 +675,10 @@ describe("quotation UI", () => {
       parameters: defaultParameters, gravureParameters: defaultGravureRollParameters(),
     };
     const originalCalculation = calculatePouchCost({ ...input, recommendationMode: true });
-    const shortage = originalCalculation.recommendationCandidates!.find((candidate) => candidate.route === "D" && !candidate.isFulfilling)!;
-    expect(shortage).toBeTruthy();
+    const plan = originalCalculation.recommendationCandidates!.find((candidate) => candidate.route === "D")!;
+    expect(plan.isFulfilling).toBe(true);
+    expect(plan.isExactQuantity).toBe(true);
+    expect(Number(plan.capacityQuantity)).toBeLessThan(30000);
     global.fetch = vi.fn(async (_url, init) => {
       const body = JSON.parse(String(init?.body));
       const result = body.selectedCandidateId
@@ -701,26 +703,12 @@ describe("quotation UI", () => {
     await user.type(quantityInput, "30000");
     await user.click(screen.getByTestId("calculate-desktop"));
     await waitFor(() => expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "calculated"));
-    const disclosure = screen.getByRole("button", { name: "不足プランを比較する" });
-    expect(disclosure).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText(/顧客発注に届かない小さいまとめ購入です/)).toBeInTheDocument();
-
-    await user.click(disclosure);
-    expect(screen.getByTestId("comparison-D")).toBeInTheDocument();
-    const shortageCard = screen.getByRole("button", { name: /D \/ デジタル.*不足のため参考/ });
-    expect(shortageCard).toBeEnabled();
-    await user.click(shortageCard);
-    await waitFor(() => expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("選択候補（デジタル印刷）"));
-    expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("17,000 枚");
-    expect((screen.getByLabelText("発注数量 (枚)") as HTMLInputElement).value).toBe("17000");
-    expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "calculated");
-    expect(screen.getByTestId("shortage-candidate-warning")).toHaveTextContent("30,000 枚");
-    expect(screen.getByTestId("shortage-candidate-warning")).toHaveTextContent("17,000 枚");
-    expect(screen.getByTestId("shortage-quote-reference-warning")).toHaveTextContent("元の数量が必要な場合");
     await user.click(screen.getByTestId("candidate-recompare"));
-    await waitFor(() => expect(screen.getByRole("button", { name: /D \/ デジタル.*不足のため参考/ })).toBeVisible());
-    expect(screen.getByTestId("comparison-D")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "不足プラン選択中" })).toBeDisabled();
+    const modal = await screen.findByTestId("recommendation-modal");
+    expect(within(modal).getByTestId("comparison-D")).toBeInTheDocument();
+    expect(within(modal).getByTestId("candidate-D-capacity-shortage"))
+      .toHaveTextContent("製作可能数不足 12,500枚");
+    expect(within(modal).queryByRole("button", { name: "不足プランを比較する" })).toBeNull();
   });
 
   it.each([
@@ -1042,7 +1030,8 @@ describe("quotation UI", () => {
     expect(within(modal).getByTestId("all-in-comparison")).toHaveAccessibleName(/すべて合算した原価比較/);
     expect(within(modal).getByTestId("comparison-input")).toBeInTheDocument();
     expect(within(modal).getByTestId("comparison-Y")).toBeInTheDocument();
-    expect(within(modal).getByRole("button", { name: "不足プランを比較する" })).toBeInTheDocument();
+    expect(within(modal).getByTestId("candidate-D-capacity-shortage"))
+      .toHaveTextContent("製作可能数不足");
 
     expect(screen.getAllByTestId("recommendation-modal")).toHaveLength(1);
     expect(screen.getAllByTestId("all-in-comparison")).toHaveLength(1);

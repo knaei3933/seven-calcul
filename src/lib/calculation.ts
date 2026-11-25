@@ -331,14 +331,12 @@ function calculatePouchCostCore(
       }
     : calculateFilmCost(
       size,
-      quantityD,
       printingMethod,
       params,
       digitalOrders,
       orderAdjustment,
       recommendation?.aggregateDigitalPrice,
       Boolean(recommendation?.filmOrderOverride),
-      skuQuantitiesList,
       spec.connectedChambers,
     );
   const skuCosts = film.skuCosts.map((skuCost, index) => ({
@@ -659,7 +657,17 @@ export function calculatePouchCost(input: CalculationInput): CostResult {
         suppressAutomaticSasche: coreInput.printingMethod === "gravure",
       }
     : undefined;
-  const original = calculatePouchCostCore({ ...coreInput, recommendation });
+  // Y/K recommendation masters are candidate-selection inputs. A digital
+  // input basis and a selected digital plan do not use their economics, so
+  // they must remain reproducible from the request retained by the client.
+  const originalGravureYRows = coreInput.printingMethod === "digital"
+    ? undefined
+    : coreInput.gravureYRows;
+  const original = calculatePouchCostCore({
+    ...coreInput,
+    gravureYRows: originalGravureYRows,
+    recommendation,
+  });
 
   if (!recommendationMode) return original;
 
@@ -686,7 +694,10 @@ export function calculatePouchCost(input: CalculationInput): CostResult {
     basisFilmTotalYen: original.film.filmTotal,
   });
   const candidates = buildPrintCandidates(context).map((candidate) => {
-    const economics = calculateSelectedCandidateCore(candidate, coreInput);
+    const economics = calculateSelectedCandidateCore(candidate, {
+      ...coreInput,
+      gravureYRows: candidate.route === "D" ? undefined : coreInput.gravureYRows,
+    });
     return {
       ...candidate,
       copperPlateTotalYen: economics.copperPlateCost,
@@ -721,8 +732,15 @@ export function calculatePouchCost(input: CalculationInput): CostResult {
   const candidateResult = calculateSelectedCandidateCore(
     selected,
     selectedCandidateTargetMargins
-      ? { ...coreInput, targetMargins: selectedCandidateTargetMargins }
-      : coreInput,
+      ? {
+        ...coreInput,
+        targetMargins: selectedCandidateTargetMargins,
+        gravureYRows: selected.route === "D" ? undefined : coreInput.gravureYRows,
+      }
+      : {
+        ...coreInput,
+        gravureYRows: selected.route === "D" ? undefined : coreInput.gravureYRows,
+      },
   );
   return attach(candidateResult);
 }
@@ -752,19 +770,17 @@ export function getSizeMaster(spec: PouchSpec): SizeMaster {
 
 function calculateFilmCost(
   size: SizeMaster,
-  quantity: Decimal,
   printingMethod: PrintingMethod,
   params: CostParameters,
   digitalOrders: FilmSkuOrder[],
   orderAdjustment: FilmOrderAdjustment,
   aggregateDigitalPrice = false,
   preserveOrderOverride = false,
-  skuQuantities: Decimal[],
   connectedChambers: number,
 ): FilmCostResult {
   if (printingMethod !== "digital") throw validationError("gravure_not_configured");
   const pitch = D(size.lengthMm).plus(size.pitchAddMm);
-  const skuResults = digitalOrders.map((sku, skuIndex) => {
+  const skuResults = digitalOrders.map((sku) => {
     const required = D(sku.requiredLengthM);
     // Excel規則: 35mm幅品・Xraラウンドは必要長が900m超で736mm幅・2倍生産に切替（検討長さ＝発注×2・200m刻み）
     const useLargeLot = Boolean(size.largeLotWebWidthMm) && required.gt(900);
@@ -781,23 +797,6 @@ function calculateFilmCost(
     const appliedBand: PriceBand = useLargeLot ? "571to740" : size.priceBand;
     const webWidthMm = useLargeLot ? size.largeLotWebWidthMm! : size.webWidthMm;
     const result = { skuCode: sku.skuCode, required, orderLength, multiplier, considered, appliedBand, webWidthMm, loss, effective, actual, pricing, unitPrice: D(0), baseCost: D(0) };
-    // The documented formula inflates demand by loss and then subtracts loss
-    // from procurement. At a rounding boundary that can leave the normalized
-    // order one piece short; grow that SKU's physical order until it covers
-    // its own demand. SKU demand is not fungible with another SKU's surplus.
-    let guard = 0;
-    while (result.actual.lt(skuQuantities[skuIndex] ?? D(0)) && guard < 10000) {
-      result.orderLength = result.orderLength.plus(100);
-      result.considered = result.orderLength.times(result.multiplier);
-      result.loss = maxD(params.lossMinM, result.considered.times(params.lossRate));
-      result.effective = result.considered.minus(result.loss);
-      result.actual = result.effective.times(1000).div(pitch).times(size.lanes).div(connectedChambers).floor();
-      result.pricing = result.actual.div(500).floor().times(500);
-      guard += 1;
-    }
-    if (result.actual.lt(skuQuantities[skuIndex] ?? D(0))) {
-      throw validationError("digital_sku_capacity_not_reached");
-    }
     return result;
   });
   const priceTierLength = aggregateDigitalPrice

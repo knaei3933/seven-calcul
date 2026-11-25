@@ -124,6 +124,16 @@ export async function POST(request: Request): Promise<NextResponse> {
     const originalResult = input.selectedCandidateId
       ? calculatePouchCost({ ...augmentedRequest, selectedCandidateId: "" } as never)
       : result;
+    // Selecting D from a gravure-basis comparison replays durable-master
+    // candidate data, but the selected result itself is legacy digital. It has
+    // no gravure snapshot to sign and must not fail the snapshot audit below.
+    if (result.printingMethod === "digital") {
+      return NextResponse.json({
+        result,
+        originalResult,
+        candidates: result.recommendationCandidates ?? [],
+      });
+    }
     const snapshot = await saveGravureSnapshot({
       asOf,
       digitalValues,

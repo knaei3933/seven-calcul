@@ -187,13 +187,20 @@ function finishCandidate(
 ): PrintCandidate {
   const capacityQuantity = D(draft.capacityQuantity);
   const capacityExactQuantity = D(draft.adjustedQuantity);
-  const plannedSkuQuantities = draft.adjustedSkuQuantities.map((value) => floorTo(D(value), 1000));
+  const fixedDigitalOrderPlan = draft.route === "D";
+  const plannedSkuQuantities = fixedDigitalOrderPlan
+    ? draft.adjustedSkuQuantities.map((value) => D(value))
+    : draft.adjustedSkuQuantities.map((value) => floorTo(D(value), 1000));
   const perSkuShortage = originalSkuQuantities.reduce(
     (total, quantity, index) => total.plus(Decimal.max(D(0), quantity.minus(plannedSkuQuantities[index] ?? D(0)))),
     D(0),
   );
   let adjustedQuantity: Decimal;
-  if (perSkuShortage.gt(0)) {
+  if (fixedDigitalOrderPlan) {
+    // Digital is priced on the customer's fixed order. Capacity shortfall is
+    // exposed separately instead of silently reducing the quoted quantity.
+    adjustedQuantity = sum(plannedSkuQuantities);
+  } else if (perSkuShortage.gt(0)) {
     // A shortage reference must preserve the customer's SKU mix. Surplus from
     // another SKU cannot replace a short SKU's sellable quantity.
     plannedSkuQuantities.forEach((quantity, index) => {
@@ -531,52 +538,12 @@ function buildDigitalCandidates(context: PrintCandidateContext): CandidateDraft[
     return useLargeLot ? Decimal.max(500, minimumPerSku) : minimumPerSku;
   });
   const minimumTotal = D(parameters.digitalFilmMinTotalM);
-  const totalFloor = floorTo(naturalTotal, 100);
   const targets = new Set<string>();
   const minimumCandidateTotal = maxDecimal(minimumTotal, sum(minimums));
   if (naturalTotal.gte(minimumCandidateTotal)) targets.add(naturalTotal.toFixed(0));
   for (const boundary of ["500", "1000", "1500"]) {
     const target = D(boundary);
     if (target.gte(minimumCandidateTotal)) targets.add(boundary);
-  }
-
-  // Keep one allocation that is independently sufficient for every SKU. A
-  // proportional total allocation can give a tiny SKU far more film than it
-  // needs while still leaving an asymmetric SKU short.
-  {
-    const independentOrders = skuRequiredLengths.map((required, index) => {
-      const minimum = minimums[index];
-      const start = maxDecimal(floorTo(required, 100), minimum);
-      for (let target = start; target.lte(start.plus(50000)); target = target.plus(100)) {
-        if (digitalCapacity(size, required, target, parameters, context.spec.connectedChambers).proposedQuantity.gte(context.skuQuantities[index])) {
-          return target;
-        }
-      }
-      return start;
-    });
-    targets.add(maxDecimal(sum(independentOrders), minimumCandidateTotal).toFixed(0));
-  }
-
-  // The rounded requirement can still be short after loss and 1,000-piece
-  // planning. Add the smallest 100m procurement length that actually covers
-  // the fixed customer quantity (for example 500m -> 600m for 20,000 pieces).
-  {
-    const start = maxDecimal(totalFloor, minimumCandidateTotal);
-    const limit = maxDecimal(minimumCandidateTotal, naturalTotal).plus(50000);
-    for (let target = start; target.lte(limit); target = target.plus(100)) {
-      const allocations = allocateTotalLength(purchaseWeights, target, minimums);
-      if (!allocations) continue;
-      const capacities = allocations.map((orderLength, index) => (
-        digitalCapacity(size, skuRequiredLengths[index], orderLength, parameters, context.spec.connectedChambers)
-      ));
-      const perSkuFulfilling = capacities.every((capacity, index) => (
-        capacity.proposedQuantity.gte(context.skuQuantities[index])
-      ));
-      if (perSkuFulfilling) {
-        targets.add(target.toFixed(0));
-        break;
-      }
-    }
   }
 
   const drafts: CandidateDraft[] = [];
@@ -587,18 +554,13 @@ function buildDigitalCandidates(context: PrintCandidateContext): CandidateDraft[
     const capacities = allocations.map((orderLength, index) =>
       digitalCapacity(size, skuRequiredLengths[index], orderLength, parameters, context.spec.connectedChambers),
     );
-    const adjustedSkuQuantities = capacities.map((capacity) => capacity.proposedQuantity);
+    // Digital procurement is a fixed-order plan. Do not rewrite the customer's
+    // SKU quantities from film capacity; capacity remains a production-risk
+    // disclosure. The documented length rules decide whether the plan is valid.
+    const adjustedSkuQuantities = context.skuQuantities;
     const adjustedQuantity = sum(adjustedSkuQuantities);
     const capacityQuantity = sum(capacities.map((capacity) => capacity.capacityQuantity));
     if (!adjustedQuantity.gt(0)) continue;
-    // Aggregate capacity cannot compensate for one SKU's physical shortage:
-    // customer SKU demand is not fungible. Drop mixed allocations whose total
-    // looks sufficient only because another SKU overproduces.
-    const perSkuFulfilling = capacities.every((capacity, index) => (
-      capacity.proposedQuantity.gte(context.skuQuantities[index])
-    ));
-    if (!perSkuFulfilling && adjustedQuantity.gte(originalQuantity)) continue;
-
     const aggregateOrderLength = sum(allocations);
     const priceLength = aggregateOrderLength.lt(1000) ? "500" : aggregateOrderLength.lt(1500) ? "1000" : "1500";
     const skuRows = allocations.map((orderLength, index) => {

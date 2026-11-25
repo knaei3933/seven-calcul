@@ -121,11 +121,11 @@ describe("calculate API recommendations", () => {
       })));
     expect(response.status).toBe(200);
     const payload = await response.json();
-    expect(payload.candidates).toHaveLength(5);
+    expect(payload.candidates).toHaveLength(4);
     expect(payload.candidates.filter((candidate: any) => candidate.isFulfilling)
       .map((candidate: any) => candidate.route).sort()).toEqual(["D", "D", "K", "Y"]);
-    expect(payload.candidates.filter((candidate: any) => !candidate.isFulfilling)
-      .map((candidate: any) => candidate.orderLengthM)).toEqual(["1000"]);
+    expect(payload.candidates.filter((candidate: any) => !candidate.isFulfilling))
+      .toHaveLength(0);
     for (const candidate of payload.candidates) {
       expect(typeof candidate.copperPlateTotalYen).toBe("string");
       expect(typeof candidate.allInTotalCostYen).toBe("string");

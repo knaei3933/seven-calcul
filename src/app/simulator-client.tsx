@@ -526,7 +526,6 @@ function isNearTargetShortage(candidate: PrintCandidate): boolean {
 function sameFilmPlanAsInput(candidate: PrintCandidate, originalResult: CostResult): boolean {
   return candidate.route === "D"
     && candidate.printingMethod === "digital"
-    && candidate.isFulfilling
     && D(candidate.orderLengthM).eq(D(originalResult.film.orderLengthM))
     && D(candidate.filmTotalYen).eq(D(originalResult.film.filmTotal));
 }
@@ -546,6 +545,9 @@ function overproductionMultiple(candidate: PrintCandidate): Decimal | null {
 function comparisonRisk(candidate: PrintCandidate): string {
   const multiple = overproductionMultiple(candidate);
   if (multiple) return `製作可能数は顧客発注の${formatNumber(multiple.toString(), 1)}倍／在庫リスク`;
+  if (D(candidate.capacityQuantity).lt(D(candidate.originalQuantity))) {
+    return `製作可能数不足 ${formatNumber(D(candidate.originalQuantity).minus(D(candidate.capacityQuantity)).toString(), 0)}枚`;
+  }
   if (D(candidate.shortagePieces ?? "0").gt(0)) {
     return `顧客発注に ${formatNumber(candidate.shortagePieces, 0)}枚不足`;
   }
@@ -612,6 +614,11 @@ function RecommendationCandidateCard({
       {overproduction ? (
         <span className="warning" data-testid={`candidate-${candidate.route}-risk`}>
           製作可能数は顧客発注の{formatNumber(overproduction.toString(), 1)}倍／在庫リスク
+        </span>
+      ) : null}
+      {D(candidate.capacityQuantity).lt(D(candidate.adjustedQuantity)) ? (
+        <span className="warning" data-testid={`candidate-${candidate.route}-capacity-shortage`}>
+          製作可能数不足 {formatNumber(D(candidate.adjustedQuantity).minus(D(candidate.capacityQuantity)).toString(), 0)}枚（発注長は必要長基準）
         </span>
       ) : null}
       {D(candidate.shortagePieces ?? "0").gt(0)
@@ -2763,7 +2770,11 @@ export default function QuotationPage({
 	                    総原価 <strong>{formatCurrency(displayAmount(resultShown.costTotal))}</strong> ／ フィルム発注 {formatNumber(resultShown.film.orderLengthM)}m ／ 製造計画 {formatNumber(resultShown.quantity)} 枚
                     {resultPrintingMethod === "gravure" && resultShown.recommendedQuantity
                       ? ` ／ 製作可能 ${formatNumber(resultShown.recommendedQuantity)} 枚（在庫余剰 ≈ ${formatNumber(Decimal.max(D(resultShown.recommendedQuantity).minus(resultShown.quantity), D(0)).toString())} 枚）`
-                      : `（製造可能 ${formatNumber(resultShown.film.actualQuantity)} 枚・余剰 ≈ ${formatNumber(String(Math.max(0, Number(resultShown.film.actualQuantity) - Number(resultShown.quantity))))} 枚）`}
+                      : `（製造可能 ${formatNumber(resultShown.film.actualQuantity)} 枚・${
+                        D(resultShown.film.actualQuantity).lt(D(resultShown.quantity))
+                          ? `不足 ≈ ${formatNumber(D(resultShown.quantity).minus(D(resultShown.film.actualQuantity)).toString())} 枚`
+                          : `余剰 ≈ ${formatNumber(D(resultShown.film.actualQuantity).minus(D(resultShown.quantity)).toString())} 枚`
+                      }）`}
 	                  </span>
 	                </p>
 		                <div className="result-summary-layout" data-testid="price-profit-summary">

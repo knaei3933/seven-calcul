@@ -114,13 +114,13 @@ describe("automatic quotation pricing", () => {
       printingMethod: "digital",
     });
     const quote = calculateAutomaticQuotation(result, "0.4")!;
-    // デジタルはフィルムm単価（800m帯=450円/m）を先に確定し、
+    // デジタルはフィルムm単価（700m帯=450円/m）を先に確定し、
     // 目標合計からの残額を充填・加工単価へ配分して小数第1位へ切り上げる。
-    expect(quote.filmOrderLength.eq(D("800"))).toBe(true);
+    expect(quote.filmOrderLength.eq(D("700"))).toBe(true);
     expect(quote.display.filmUnit).toBe("450");
-    expect(quote.display.filmAmount).toBe("360000");
-    expect(quote.display.fillingUnit).toBe("36.1");
-    expect(quote.fillingAmount.eq(D("36.1").times("10000"))).toBe(true);
+    expect(quote.display.filmAmount).toBe("315000");
+    expect(quote.display.fillingUnit).toBe("35.2");
+    expect(quote.fillingAmount.eq(D("35.2").times("10000"))).toBe(true);
   });
 
   it("separates the bulk line when bulk is sold and hides it when customer-supplied", () => {

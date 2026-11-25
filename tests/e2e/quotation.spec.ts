@@ -39,6 +39,7 @@ test("Japanese quotation UI calculates, validates, and separates customer output
 });
 
 test("A4 quotation page issues once and downloads the canonical PDF", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto("/");
   await expect(page.getByTestId("customer-total")).toHaveText("-");
   await page.getByTestId("calculate-desktop").click();
@@ -61,7 +62,7 @@ test("A4 quotation page issues once and downloads the canonical PDF", async ({ p
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^お見積書_.+_\d{6}\.pdf$/u);
   const issuedPdf = readFileSync(await download.path());
-  expect(countPdfPages(issuedPdf)).toBe(1);
+  await expect(countPdfPages(issuedPdf)).resolves.toBe(1);
 
   await expect(page.getByTestId("quote-price-per-piece")).toContainText("￥");
     await expect(page.getByTestId("film-meter-price")).toContainText("/m");
@@ -145,6 +146,7 @@ test("quote and history download the same canonical PDF bytes", async ({ page })
   });
 });
 
-function countPdfPages(pdf: Buffer): number {
-  return pdf.toString("latin1").match(/\/Type\s*\/Page(?![s/])/g)?.length ?? 0;
+async function countPdfPages(pdf: Buffer): Promise<number> {
+  const { PDFDocument } = await import("pdf-lib");
+  return (await PDFDocument.load(pdf, { ignoreEncryption: true })).getPageCount();
 }

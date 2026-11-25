@@ -477,15 +477,15 @@ describe("multi-SKU film aggregation", () => {
     expect(result.film.skuCosts.reduce((total, sku) => total + Number(sku.filmCost), 0)).toBe(Number(result.film.filmBaseCost));
   });
 
-  it("grows a normalized digital order when loss rounding would leave it one piece short", () => {
+  it("does not grow a normalized digital order for requested quantity", () => {
     const result = calculatePouchCost({
       spec: { ...baseSpec, sizeKey: "tube-35x60", connectedChambers: 1, skuCount: 1 },
       quantity: "25455",
       printingMethod: "digital",
       parameters: { sellerProfitRate: "0" },
     });
-    expect(Number(result.film.actualQuantity)).toBeGreaterThanOrEqual(25455);
-    expect(result.film.orderLengthM).toBe("600");
+    expect(Number(result.film.actualQuantity)).toBe(25454);
+    expect(result.film.orderLengthM).toBe("500");
   });
 
   it("keeps 35mm sizes on 356mm single production at or below 900m", () => {
@@ -690,6 +690,85 @@ describe("gravure roll integration", () => {
     expect(selected.deliverablePatternLengthM).toBe("11000");
     expect(Number(selected.film.effectiveLengthM)).toBe(22000);
     expect(Number(selected.film.orderLengthM)).toBe(24000);
+  });
+});
+
+describe("digital recommendation provenance", () => {
+  const requestSpec: PouchSpec = {
+    sizeKey: "tube-50x90",
+    fillMlPerChamber: "3",
+    connectedChambers: 1,
+    fillingMethod: "hopper",
+    fillingLanes: 4,
+    isCustom: false,
+    colorCount: 4,
+    bulkUnitPrice: "0",
+    skuCount: 1,
+    skuQuantities: ["50000"],
+    skuColorCounts: ["4"],
+  };
+  const basisRequest = {
+    spec: requestSpec,
+    quantity: "50000",
+    printingMethod: "digital" as const,
+    recommendationMode: true,
+    selectedCandidateId: "",
+    selectedCandidateTargetMargins: ["0.3", "0.35", "0.4"],
+  };
+
+  it("keeps a digital input basis reproducible when server Y masters augment candidates", () => {
+    const withServerMasters = calculatePouchCost({
+      ...basisRequest,
+      gravureParameters: defaultGravureRollParameters(),
+      gravureYRows: defaultGravureYSupplierRows().map((row) => ({
+        ...row,
+        effectiveFrom: "2026-01-01",
+        effectiveTo: "9999-12-31",
+      })),
+    });
+    const retainedRequest = calculatePouchCost({
+      ...basisRequest,
+      gravureParameters: defaultGravureRollParameters(),
+    });
+
+    expect(retainedRequest.audit.calculationVersion)
+      .toBe(withServerMasters.audit.calculationVersion);
+    expect(retainedRequest.audit.resultJsonSha256)
+      .toBe(withServerMasters.audit.resultJsonSha256);
+  });
+
+  it("keeps a selected digital plan reproducible when server Y masters augment candidates", () => {
+    const serverYRows = defaultGravureYSupplierRows().map((row) => ({
+      ...row,
+      effectiveFrom: "2026-01-01",
+      effectiveTo: "9999-12-31",
+    }));
+    const serverRequest = {
+      ...basisRequest,
+      gravureParameters: defaultGravureRollParameters(),
+      gravureYRows: serverYRows,
+    };
+    const candidateId = calculatePouchCost(serverRequest)
+      .recommendationCandidates!.find((candidate) => candidate.route === "D")!.id;
+    const selectedRequest = {
+      ...basisRequest,
+      selectedCandidateId: candidateId,
+      selectedCandidateTargetMargins: ["0.2", "0.25", "0.3"],
+    };
+    const withServerMasters = calculatePouchCost({
+      ...selectedRequest,
+      gravureParameters: defaultGravureRollParameters(),
+      gravureYRows: serverYRows,
+    });
+    const retainedRequest = calculatePouchCost({
+      ...selectedRequest,
+      gravureParameters: defaultGravureRollParameters(),
+    });
+
+    expect(retainedRequest.audit.calculationVersion)
+      .toBe(withServerMasters.audit.calculationVersion);
+    expect(retainedRequest.audit.resultJsonSha256)
+      .toBe(withServerMasters.audit.resultJsonSha256);
   });
 });
 

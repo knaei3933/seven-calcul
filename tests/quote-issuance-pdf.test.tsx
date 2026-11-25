@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { PDFDocument } from "pdf-lib";
 import QuotePage from "@/app/quote/quote-client";
 import { buildQuotationPdfFileName } from "@/lib/film-quotation";
 
@@ -9,33 +10,18 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-const { pdfDocumentCreateMock } = vi.hoisted(() => ({
-  pdfDocumentCreateMock: vi.fn(),
+const { html2pdfCreateMock } = vi.hoisted(() => ({
+  html2pdfCreateMock: vi.fn(),
 }));
 
-vi.mock("@pdf-lib/fontkit", () => ({
-  default: {
-    create: () => ({
-      glyphForCodePoint: () => ({ id: 1 }),
-      createSubset: () => ({
-        includeGlyph: () => 1,
-        encodeStream: () => ({
-          on: (event: string, callback: () => void) => {
-            if (event === "end") queueMicrotask(callback);
-          },
-        }),
-      }),
-    }),
-  },
-}));
-vi.mock("pdf-lib", () => ({
-  PDFDocument: { create: (...args: unknown[]) => pdfDocumentCreateMock(...args) },
-  rgb: (...args: number[]) => args,
+vi.mock("html2pdf.js/dist/html2pdf.min.js", () => ({
+  default: html2pdfCreateMock,
 }));
 
-const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0xa4, 0xff]);
-const pdfBlob = Object.assign(new Blob([pdfBytes], { type: "application/pdf" }), {
-  arrayBuffer: async () => pdfBytes.buffer,
+const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+const validPdfBytes = await (await PDFDocument.create()).save({ useObjectStreams: true });
+const pdfBlob = Object.assign(new Blob([new Uint8Array(validPdfBytes).buffer as ArrayBuffer], { type: "application/pdf" }), {
+  arrayBuffer: async () => validPdfBytes.slice().buffer,
 });
 let captureControl: { resolve: (output: Blob | Uint8Array) => void; reject: (error: unknown) => void };
 let fromMock: Mock;
@@ -75,24 +61,22 @@ describe("quotation issuance canonical PDF", () => {
   beforeEach(async () => {
     sessionStorage.clear();
     vi.clearAllMocks();
-    fromMock = pdfDocumentCreateMock;
-    fromMock.mockImplementation(async () => ({
-      registerFontkit: vi.fn(),
-      setTitle: vi.fn(),
-      setAuthor: vi.fn(),
-      setProducer: vi.fn(),
-      embedFont: vi.fn(async () => ({ widthOfTextAtSize: () => 10 })),
-      embedPng: vi.fn(async () => ({ width: 10, height: 10 })),
-      addPage: vi.fn(() => ({
-        drawText: vi.fn(),
-        drawRectangle: vi.fn(),
-        drawLine: vi.fn(),
-        drawCircle: vi.fn(),
-        drawImage: vi.fn(),
-      })),
-      save: vi.fn(() => new Promise<Uint8Array>((resolve, reject) => {
-        captureControl = { resolve: (output) => resolve(output as Uint8Array), reject };
-      })),
+    fromMock = html2pdfCreateMock;
+    fromMock.mockImplementation(() => ({
+      set() {
+        return this;
+      },
+      from() {
+        return this;
+      },
+      output() {
+        return new Promise<Blob>((resolve, reject) => {
+          captureControl = { resolve: (output) => resolve(output as Blob), reject };
+        });
+      },
+      outputPdf: () => new Promise<Blob>((resolve, reject) => {
+        captureControl = { resolve: (output) => resolve(output as Blob), reject };
+      }),
     }));
     captureControl = {
       resolve: () => {
@@ -133,7 +117,7 @@ describe("quotation issuance canonical PDF", () => {
           customerName: String(payload.customerName),
         }));
         expect(file.name).toContain(quotationNumber === "" ? "無題" : "お見積書_");
-        await expect(new Response(file).arrayBuffer()).resolves.toEqual(pdfBytes.buffer);
+        await expect(new Response(file).arrayBuffer()).resolves.toEqual(validPdfBytes.slice().buffer);
         return jsonResponse({
           record: { id: 123, quotationNumber },
           created: true,
@@ -156,7 +140,7 @@ describe("quotation issuance canonical PDF", () => {
     expect(fromMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/quotations")).toHaveLength(1);
   });
-  it("uses the embedded-font vector generator without offscreen raster capture", async () => {
+  it("uses quote preview capture without storing a client-visible record first", async () => {
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const target = String(url);
       if (target === "/api/quotations") {
@@ -181,6 +165,7 @@ describe("quotation issuance canonical PDF", () => {
     await user.click(screen.getByTestId("save-history"));
     await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
 
+    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
     captureControl.resolve(pdfBlob);
     await waitFor(() => expect(screen.getByTestId("issue-success")).toBeVisible());
     await waitFor(() => expect(document.getElementById("quote-pdf-capture-host")).toBeNull());
@@ -195,6 +180,7 @@ describe("quotation issuance canonical PDF", () => {
     await fillRequiredIssueFields(user);
 
     await user.click(screen.getByTestId("save-history"));
+    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
     captureControl.reject(new Error("vector generation failed"));
 
     await waitFor(() => expect(screen.getByTestId("save-error")).toHaveTextContent(
@@ -224,6 +210,7 @@ describe("quotation issuance canonical PDF", () => {
     await fillRequiredIssueFields(user);
 
     await user.click(screen.getByTestId("save-history"));
+    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
     captureControl.resolve(pdfBlob);
 
     await waitFor(() => expect(screen.getByTestId("save-error")).toHaveTextContent(
@@ -361,7 +348,7 @@ describe("quotation issuance canonical PDF", () => {
       }));
       await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
       expect(fromMock).toHaveBeenCalledTimes(1);
-      await expect(new Response(createObjectURL.mock.calls[0]?.[0]).arrayBuffer()).resolves.toEqual(pdfBytes.buffer);
+      await expect(new Response(createObjectURL.mock.calls[0]?.[0]).arrayBuffer()).resolves.toEqual(validPdfBytes.slice().buffer);
       expect(anchorClick.mock.instances[0]).toMatchObject({
         download: "S7-CANONICAL-004.pdf",
         href: "blob:issued-pdf",

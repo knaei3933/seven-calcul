@@ -63,7 +63,7 @@ describe("print recommendation engine", () => {
     }
   });
 
-  it("shows fulfilling plans and both relevant near-target domestic references", () => {
+  it("prices the natural digital plan exactly and keeps near-target domestic references", () => {
     const nearTargetSpec: PouchSpec = {
       ...baseSpec,
       colorCount: 4,
@@ -74,9 +74,9 @@ describe("print recommendation engine", () => {
     const candidates = buildPrintCandidates(context(nearTargetSpec, "150000"));
     const recommended = candidates.find((candidate) => candidate.recommended)!;
     expect(candidates).toHaveLength(5);
-    expect(recommended.route).toBe("K");
-    expect(recommended.orderLengthM).toBe("6000");
-    expect(recommended.capacityQuantity).toBe("230232");
+    expect(recommended.route).toBe("D");
+    expect(recommended.orderLengthM).toBe("500");
+    expect(recommended.capacityQuantity).toBe("41860");
     expect(recommended.isExactQuantity).toBe(true);
     expect(recommended.adjustedQuantity).toBe("150000");
     // 3,500m is closest to the requested quantity; 3,400m is the lower-cost
@@ -91,10 +91,9 @@ describe("print recommendation engine", () => {
 
   it("uses real deliverable capacity and keeps the shortage comparison selectable", () => {
     const rawCandidates = buildPrintCandidates(context(baseSpec, "20000"));
-    const rawSixHundred = rawCandidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "600" && candidate.isExactQuantity);
-    expect(rawSixHundred?.capacityQuantity).toBe("24186");
-    const exactSixHundred = rawCandidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "600" && candidate.isExactQuantity);
-    expect(exactSixHundred?.adjustedQuantity).toBe("20000");
+    const rawNatural = rawCandidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500" && candidate.isExactQuantity);
+    expect(rawNatural?.capacityQuantity).toBe("19534");
+    expect(rawNatural?.adjustedQuantity).toBe("20000");
 
     const digitalContext = createPrintCandidateContext({
       spec: baseSpec,
@@ -106,13 +105,56 @@ describe("print recommendation engine", () => {
       basisFilmTotalYen: "182200",
     });
     const displayed = buildPrintCandidates(digitalContext);
-    const shortestFulfilling = displayed.find((candidate) => candidate.orderLengthM === "600");
+    const shortestFulfilling = displayed.find((candidate) => candidate.orderLengthM === "500");
     expect(shortestFulfilling?.recommended).toBe(true);
-    expect(D(shortestFulfilling!.incrementalFilmTotalYen!).toNumber()).toBe(51000);
+    expect(D(shortestFulfilling!.incrementalFilmTotalYen!).toNumber()).toBe(0);
     expect(D(shortestFulfilling!.incrementalQuantity!).toNumber()).toBe(0);
   });
 
-  it("generates digital shortage alternatives only at structural order boundaries", () => {
+  it("keeps the documented 300m-per-SKU digital plan without capacity constraints", () => {
+    const spec: PouchSpec = {
+      ...baseSpec,
+      sizeKey: "round-60x100",
+      skuCount: 2,
+      skuQuantities: ["10000", "10000"],
+      skuColorCounts: ["4", "4"],
+    };
+    const input = {
+      spec,
+      quantity: "20000",
+      printingMethod: "digital" as const,
+      parameters: defaultParameters,
+      gravureParameters: defaultGravureRollParameters(),
+      recommendationMode: true,
+    };
+    const original = calculatePouchCost(input);
+
+    expect(original.film.orderLengthM).toBe("600");
+    expect(original.film.skuCosts.map((sku) => sku.orderLengthM)).toEqual(["300", "300"]);
+    expect(original.film.actualQuantity).toBe("16602");
+
+    const candidate = original.recommendationCandidates?.find((item) => (
+      item.route === "D" && item.orderLengthM === "600"
+    ));
+    expect(candidate).toBeDefined();
+    expect(candidate!.isFulfilling).toBe(true);
+    expect(candidate!.isExactQuantity).toBe(true);
+    expect(candidate!.adjustedQuantity).toBe("20000");
+    expect(candidate!.capacityQuantity).toBe("16602");
+    expect(candidate!.filmOrders?.map((sku) => sku.orderLengthM)).toEqual(["300", "300"]);
+    expect(candidate!.shortagePieces).toBe("0");
+
+    const selected = calculatePouchCost({
+      ...input,
+      selectedCandidateId: candidate!.id,
+    });
+    expect(selected.quantity).toBe("20000");
+    expect(selected.film.orderLengthM).toBe("600");
+    expect(selected.film.actualQuantity).toBe("16602");
+    expect(D(selected.film.filmTotal).eq(D(candidate!.filmTotalYen))).toBe(true);
+  });
+
+  it("does not grow a digital plan to cover requested quantity", () => {
     const spec: PouchSpec = {
       ...baseSpec,
       sizeKey: "round-60x80",
@@ -123,30 +165,25 @@ describe("print recommendation engine", () => {
     };
     const candidates = buildPrintCandidates(context(spec, "50000"));
     const digital = candidates.filter((candidate) => candidate.route === "D");
-
-    expect(digital.map((candidate) => candidate.orderLengthM)).toEqual(["1200", "1000"]);
-    expect(digital.some((candidate) => candidate.orderLengthM === "1100")).toBe(false);
-    expect(digital.some((candidate) => candidate.orderLengthM === "1300")).toBe(false);
-    const basis = digital.find((candidate) => candidate.isFulfilling);
-    const boundaryShortage = digital.find((candidate) => !candidate.isFulfilling);
-    expect(basis?.orderLengthM).toBe("1200");
-    expect(boundaryShortage?.orderLengthM).toBe("1000");
-    expect(boundaryShortage?.priceBreak).toBe(true);
+    expect(digital).toHaveLength(1);
+    expect(digital[0]?.orderLengthM).toBe("500");
+    expect(digital[0]?.isFulfilling).toBe(true);
+    expect(digital[0]?.isExactQuantity).toBe(true);
+    expect(digital[0]?.priceBreak).toBe(true);
+    expect(Number(digital[0]?.capacityQuantity)).toBeLessThan(50000);
   });
 
   it("recommends the cheapest practical candidate within the quantity tolerance", () => {
     const candidates = buildPrintCandidates(context());
     const recommended = candidates.find((candidate) => candidate.recommended)!;
-    expect(recommended.route).toBe("Y");
-    expect(recommended.orderLengthM).toBe("3400");
-    expect(recommended.capacityQuantity).toBe("142325");
-    // 数量差が小さい（余剰15%以内）候補の中で最も安い原価を最初に推奨する。
-    // 完全一致候補（D=535,800円／K=550,316円）よりY=385,370円が安いためYを推奨。
-    expect(recommended.isExactQuantity).toBe(false);
-    expect(recommended.adjustedQuantity).toBe("142000");
-    expect(recommended.capacityPlanningDifference).toBe("325");
-    expect(D(recommended.filmTotalYen).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString()).toBe("385370");
-    expect(D(recommended.surplusRatio).lte(D("15"))).toBe(true);
+    expect(recommended.route).toBe("D");
+    expect(recommended.orderLengthM).toBe("500");
+    expect(recommended.capacityQuantity).toBe("41860");
+    expect(recommended.isExactQuantity).toBe(true);
+    expect(recommended.adjustedQuantity).toBe("133000");
+    expect(recommended.capacityPlanningDifference).toBe("-91140");
+    expect(D(recommended.filmTotalYen).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString()).toBe("218900");
+    expect(D(recommended.surplusRatio)).toEqual(D("0"));
     const cheaperThanAlternatives = candidates
       .filter((candidate) => candidate.isFulfilling && candidate.isPractical)
       .every((candidate) => (
@@ -160,7 +197,7 @@ describe("print recommendation engine", () => {
       .filter((candidate) => Number(candidate.adjustedQuantity) >= 20000)
       .sort((left, right) => Number(left.adjustedQuantity) - Number(right.adjustedQuantity))[0];
     expect(smallestFulfilling.route).toBe("D");
-    expect(smallestFulfilling.orderLengthM).toBe("600");
+    expect(smallestFulfilling.orderLengthM).toBe("500");
     expect(smallestFulfilling.recommended).toBe(true);
   });
 
@@ -378,7 +415,7 @@ describe("print recommendation engine", () => {
     expect(domestic?.sasche?.skuOutputLengthsM).toHaveLength(3);
   });
 
-  it("preserves asymmetric SKU demand in digital fulfillment and shortage references", () => {
+  it("preserves asymmetric SKU demand in fixed digital order plans", () => {
     const displayed = buildPrintCandidates(context({
       ...baseSpec,
       sizeKey: "tube-50x90",
@@ -391,11 +428,8 @@ describe("print recommendation engine", () => {
     expect(fulfilling).toBeDefined();
     expect(fulfilling!.adjustedSkuQuantities).toEqual(["1000", "46000"]);
     expect(D(fulfilling!.adjustedSkuQuantities.reduce((total, value) => total.plus(D(value)), D(0))).eq(D(fulfilling!.adjustedQuantity))).toBe(true);
-
-    const shortage = displayed.find((candidate) => candidate.route === "D" && !candidate.isFulfilling);
-    expect(shortage).toBeDefined();
-    expect(shortage!.adjustedSkuQuantities.every((quantity, index) => D(quantity).lte(D("46000")))).toBe(true);
-    expect(D(shortage!.adjustedQuantity).lte(D("47000"))).toBe(true);
+    expect(fulfilling!.shortagePieces).toBe("0");
+    expect(Number(fulfilling!.capacityQuantity)).toBeLessThan(47000);
   });
 
   it("does not prune the only per-SKU fulfilling domestic combination", () => {
@@ -470,9 +504,9 @@ describe("print recommendation engine", () => {
     }, "60000"));
     const candidate = displayed.find((item) => item.route === "D" && item.isFulfilling);
     expect(candidate).toBeDefined();
-    expect(candidate!.orderLengthM).toBe("600");
-    expect(candidate!.effectiveLengthM).toBe("1080");
-    expect(candidate!.surplusLengthM).toBe("100");
-    expect(candidate!.shortageLengthM).toBe("0");
+    expect(candidate!.orderLengthM).toBe("500");
+    expect(candidate!.effectiveLengthM).toBe("900");
+    expect(candidate!.surplusLengthM).toBe("0");
+    expect(candidate!.shortageLengthM).toBe("100");
   });
 });
