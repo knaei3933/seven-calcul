@@ -452,6 +452,7 @@ describe("quotation page stale draft", () => {
       calculationChecklistSnapshot: {
         connectedChambers: 2,
         fillingMethod: "hopper",
+        chambersBySku: [[], []],
         bulkUsageMl: "676000",
         bulkUsageBySku: [
           { skuCode: "SKU-1", name: "SKU-A", usageMl: "218000", fillMlPerChamber: "20" },
@@ -470,6 +471,50 @@ describe("quotation page stale draft", () => {
     expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("SKU-A 218,000g");
     expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("SKU-B 458,000g");
     expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("合計 676,000g");
+  });
+
+  it("renders room-wise filling only for SKUs with explicit chambers", () => {
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify({
+      productSummary: "SKU-A / SKU-B",
+      sizeSummary: "60×80mm / 2連",
+      quantity: "10000",
+      targetMargin: "0.4",
+      fillingCostPerPiece: "53.8",
+      bulkCostPerPiece: "48.6",
+      filmCostPerPiece: "20.1",
+      filmMeterPrice: "402",
+      filmOrderLengthM: "500",
+      totalCostPerPiece: "73.9",
+      calculationVersion: "simulator-linked",
+      resultHash: "sku-room-display-test",
+      calculationFilmTotal: "201000",
+      skuNamesRaw: ["SKU-A", "SKU-B"],
+      calculationChecklistSnapshot: {
+        connectedChambers: 2,
+        fillingMethod: "hopper",
+        chambersBySku: [
+          [
+            { position: 1, liquidName: "Serum A", fillMl: "10", bulkUnitPriceYen: "1" },
+            { position: 2, liquidName: "Water B", fillMl: "30", bulkUnitPriceYen: "0.1" },
+          ],
+          [],
+        ],
+        bulkUsageMl: "676000",
+        bulkUsageBySku: [
+          { skuCode: "SKU-1", name: "SKU-A", usageMl: "218000", fillMlPerChamber: "20" },
+          { skuCode: "SKU-2", name: "SKU-B", usageMl: "458000", fillMlPerChamber: "30" },
+        ],
+        skus: [
+          { name: "SKU-A", quantity: "4000", fillMlPerChamber: "20", colorCount: "4" },
+          { name: "SKU-B", quantity: "6000", fillMlPerChamber: "30", colorCount: "4" },
+        ],
+      },
+    }));
+    render(<QuotePage />);
+
+    expect(screen.getByTestId("quote-spec")).toHaveTextContent("SKU-A 1室:Serum A 10ml／2室:Water B 30ml ＝ 40ml/枚");
+    expect(screen.getByTestId("quote-spec")).toHaveTextContent("SKU-B 30ml/室 × 2室 ＝ 60ml/枚");
+    expect(screen.getByTestId("quote-spec")).not.toHaveTextContent("SKU-B 1室:");
   });
 
   it("shows the bulk line only when bulk is sold", async () => {

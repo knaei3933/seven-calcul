@@ -464,6 +464,48 @@ describe("digital film", () => {
     expect(result.chambersBySku?.[1]?.map((chamber) => chamber.liquidName)).toEqual(["Oil C", "Water B"]);
   });
 
+  it("keeps legacy filling notation and totals for SKUs without explicit chambers", () => {
+    const sharedSpec = {
+      ...baseSpec,
+      connectedChambers: 2 as const,
+      skuCount: 2,
+      skuQuantities: ["5000", "5000"],
+      skuNames: ["SKU-A", "SKU-B"],
+      skuFillMlPerChamber: ["30", "30"],
+    };
+    const withoutRooms = calculatePouchCost({
+      spec: sharedSpec,
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    const withRooms = calculatePouchCost({
+      spec: {
+        ...sharedSpec,
+        skuChambers: [
+          [
+            { liquidName: "Base gel", fillMl: "30", bulkUnitPrice: "0.37" },
+            { liquidName: "Base gel", fillMl: "30", bulkUnitPrice: "0.37" },
+          ],
+          [
+            { liquidName: "Base gel", fillMl: "30", bulkUnitPrice: "0.37" },
+            { liquidName: "Base gel", fillMl: "30", bulkUnitPrice: "0.37" },
+          ],
+        ],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+
+    expect(withoutRooms.chambersBySku).toEqual([[], []]);
+    expect(withRooms.chambersBySku?.map((chambers) => chambers.map((chamber) => chamber.liquidName)))
+      .toEqual([["Base gel", "Base gel"], ["Base gel", "Base gel"]]);
+    expect(withRooms.bulkUsageMl).toBe(withoutRooms.bulkUsageMl);
+    expect(withRooms.bulkCost).toBe(withoutRooms.bulkCost);
+    expect(withRooms.bulkCostPerPiece).toBe(withoutRooms.bulkCostPerPiece);
+    expect(withRooms.costTotal).toBe(withoutRooms.costTotal);
+    expect(withRooms.costComponents).toEqual(withoutRooms.costComponents);
+  });
+
   it("uses SKU-to-room bulk names without indexing a SKU name by room", () => {
     const result = calculatePouchCost({
       spec: {

@@ -612,21 +612,19 @@ function calculatePouchCostCore(
         bulkUnitPriceYen: D(chamber.bulkUnitPrice ?? spec.bulkUnitPrice).toString(),
       }));
     }
-    if (spec.chambers?.length === spec.connectedChambers) {
-      return chamberFills.map((chamber, index) => ({
-        position: index + 1,
-        liquidName: resolveRoomName(index, chamber.liquidName),
-        fillMl: chamber.fillMl,
-        bulkUnitPriceYen: chamber.bulkUnitPrice,
-      }));
-    }
-    return Array.from({ length: spec.connectedChambers }, (_value, index) => ({
-      position: index + 1,
-      liquidName: bulkNameFor(skuIndex),
-      fillMl: bulkFillFor(skuIndex).toString(),
-      bulkUnitPriceYen: bulkPriceFor(skuIndex).toString(),
-    }));
+    // 室ごとの液名・充填量を SKU 単位で明示した場合だけ、見積も室別表記に切り替える。
+    // 明示がない SKU は従来どおり「ml/室 × 室数」の短い表記を使うため、空配列を返す。
+    return [];
   });
+
+  const chambers: ChamberCostResult[] = useSkuChambers && spec.skuCount === 1
+    ? chambersBySku[0]!
+    : chamberFills.map((chamber, index) => ({
+      position: index + 1,
+      liquidName: chamber.liquidName,
+      fillMl: chamber.fillMl,
+      bulkUnitPriceYen: chamber.bulkUnitPrice,
+    }));
 
   const lanesPerCycle = Math.max(1, Math.floor(spec.fillingLanes / spec.connectedChambers));
   // 1回のサイクルで作れる製品数は 1連=4個／2連=2個／3連=1個／4連=1個。
@@ -742,7 +740,7 @@ function calculatePouchCostCore(
     connectedFillingSurchargeRate,
     liquidCount,
     liquids: aggregatedLiquids,
-    chambers: chambersBySku[0] ?? [],
+    chambers,
     chambersBySku,
     bulkLossRate: params.bulkLossRate,
     initialChargeMl: initialChargePerLiquid.times(liquidCount).toString(),
