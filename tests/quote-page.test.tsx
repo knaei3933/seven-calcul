@@ -13,8 +13,12 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-vi.mock("html2pdf.js", () => ({
-  default: vi.fn(),
+const { serializeQuotationPreviewMock } = vi.hoisted(() => ({
+  serializeQuotationPreviewMock: vi.fn(),
+}));
+
+vi.mock("@/lib/quote-preview-svg", () => ({
+  serializeQuotationPreviewToHtmlDocument: serializeQuotationPreviewMock,
 }));
 
 const fontFetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -60,7 +64,14 @@ const fontBytes = new Uint8Array([0x00, 0x01, 0x00, 0x00]);
 
 function withFontFetch(fetchMock: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
   return vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-    if (String(url).includes("/api/fonts/standard-quotation")) {
+    const urlText = String(url);
+    if (urlText === "/api/quotations/preview-pdf" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as { html?: unknown; fitScale?: unknown };
+      expect(body.html).toContain('id="quote-preview"');
+      expect(body.fitScale).toBeGreaterThanOrEqual(0.65);
+      return new Response(issuancePdfBytes, { status: 200, headers: { "Content-Type": "application/pdf" } });
+    }
+    if (urlText.includes("/api/fonts/standard-quotation")) {
       return new Response(new Uint8Array(fontBytes), { status: 200 });
     }
     return fetchMock(url, init);
@@ -68,20 +79,11 @@ function withFontFetch(fetchMock: (url: RequestInfo | URL, init?: RequestInit) =
 }
 
 
-async function mockSuccessfulPdfCapture(): Promise<Mock> {
-  const pdfModule = await import("html2pdf.js") as unknown as { default: Mock };
-  const html2pdf = vi.mocked(pdfModule.default);
-  html2pdf.mockImplementation(() => ({
-    from: () => ({
-      set: () => ({
-        outputPdf: () => Promise.resolve(Object.assign(
-          new Blob([issuancePdfBytes], { type: "application/pdf" }),
-          { arrayBuffer: async () => issuancePdfBytes.buffer },
-        )),
-      }),
-    }),
-  }));
-  return html2pdf;
+async function mockSuccessfulPdfCapture(): Promise<void> {
+  serializeQuotationPreviewMock.mockImplementation(() => (
+    `<!doctype html><html lang="ja"><body><article id="quote-preview"></article></body></html>`
+  ));
+  await Promise.resolve();
 }
 
 function atomicIssuanceResponse(record: Record<string, unknown>): Response {
@@ -106,6 +108,7 @@ describe("quotation page stale draft", () => {
     sessionStorage.clear();
     vi.stubGlobal("fetch", vi.fn());
     fontFetch.mockClear();
+    vi.resetAllMocks();
     vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
       matches: false,
       media: query,

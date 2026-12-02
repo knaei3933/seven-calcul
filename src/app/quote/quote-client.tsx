@@ -31,6 +31,7 @@ const ACTIVE_REVISION_KEY = "pouch-active-quotation-revision-v1";
 import type { PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import type { CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import type { CalculationInput } from "@/lib/calculation";
+import { serializeQuotationPreviewToHtmlDocument } from "@/lib/quote-preview-svg";
 
 type QuoteForm = {
   quotationNumber: string;
@@ -146,64 +147,24 @@ async function generateQuotationPdfFromPreview(): Promise<Blob> {
   if (!(preview instanceof HTMLElement)) {
     throw new QuotationPdfError("見積書プレビューが見つかりませんでした。もう一度お試しください。");
   }
-  const host = document.createElement("div");
-  host.id = "quote-pdf-capture-host";
-  const clone = preview.cloneNode(true) as HTMLElement;
-  const fitElement = preview.querySelector<HTMLElement>(".quote-a4-fit");
-  const rawFitScale = fitElement
-    ? Number.parseFloat(getComputedStyle(fitElement).getPropertyValue("--quote-a4-fit-scale")) || 1
-    : 1;
-  const fitScale = Math.min(rawFitScale, 1);
-  clone.style.setProperty("--quote-a4-fit-scale", fitScale.toString());
-  const cloneFit = clone.querySelector<HTMLElement>(".quote-a4-fit");
-  if (cloneFit) {
-    cloneFit.style.transformOrigin = "top left";
-    cloneFit.style.transform = `scale(${fitScale})`;
-    cloneFit.style.width = `${100 / fitScale}%`;
-    cloneFit.style.minHeight = "0";
-    cloneFit.style.height = `${100 / fitScale}%`;
-    cloneFit.style.overflow = "hidden";
-  }
-  clone.style.height = "296mm";
-  clone.style.minHeight = "0";
-  clone.style.overflow = "hidden";
-  clone.querySelectorAll(".sheet-editable").forEach((node) => {
-    (node as HTMLElement).style.background = "transparent";
-    (node as HTMLElement).style.borderBottomColor = "transparent";
-    (node as HTMLElement).style.boxShadow = "none";
+  const fit = preview.querySelector<HTMLElement>(".quote-a4-fit");
+  const fitScale = Math.min(Number.parseFloat(
+    fit ? getComputedStyle(fit).getPropertyValue("--quote-a4-fit-scale") : "1",
+  ) || 1, 1);
+  const htmlDocument = serializeQuotationPreviewToHtmlDocument(preview, fitScale);
+  const response = await fetch("/api/quotations/preview-pdf", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ html: htmlDocument, fitScale }),
   });
-  host.appendChild(clone);
-  document.body.dataset.quotePdfCapture = "1";
-  document.body.appendChild(host);
-  await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)));
-  try {
-    const imported = await import("html2pdf.js/dist/html2pdf.min.js");
-    const html2pdf = imported.default;
-    (window as unknown as { __pouchHtml2Pdf?: typeof html2pdf }).__pouchHtml2Pdf = html2pdf;
-    const captured = await html2pdf().set({
-      margin: 0,
-      image: { type: "jpeg", quality: 0.98 },
-      html2canvas: {
-        scale: 2,
-        useCORS: true,
-        allowTaint: true,
-        backgroundColor: "#ffffff",
-        logging: false,
-        windowWidth: 794,
-        windowHeight: 1085,
-      },
-      jsPDF: { unit: "mm", format: "a4", orientation: "portrait", compress: true },
-      autoPaging: false,
-    }).from(clone).output("blob") as Blob;
-    const { PDFDocument } = await import("pdf-lib");
-    const pdf = await PDFDocument.load(new Uint8Array(await captured.arrayBuffer()));
-    if (pdf.getPageCount() > 1) throw new QuotationPdfError("見積書がA4 1枚に収まりませんでした。表示内容を確認して再度発行してください。");
-    const bytes = new Uint8Array(await pdf.save({ useObjectStreams: true }));
-    return new Blob([bytes], { type: "application/pdf" });
-  } finally {
-    host.remove();
-    delete document.body.dataset.quotePdfCapture;
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { message?: string } | null;
+    throw new QuotationPdfError(payload?.message ?? "見積書のA4 PDFを作成できませんでした。もう一度お試しください。");
   }
+  const bytes = await response.arrayBuffer();
+  const blob = new Blob([bytes], { type: "application/pdf" });
+  if (blob.size === 0) throw new QuotationPdfError("見積書のA4 PDFを作成できませんでした。もう一度お試しください。");
+  return blob;
 }
 
 async function getStoredQuotationPdf(
@@ -2228,7 +2189,7 @@ export default function PrintableQuotationPage({
               <div className="issuer-logo">
                 {ownerProfile ? (
                   <>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- A4 capture/print uses an ordinary img so html2canvas preserves the exact rendered size. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element -- A4 vector PDF rendering uses an ordinary img and preserves the exact rendered size. */}
                     <img
                       className="issuer-brand-logo"
                       src={ownerProfile.logoUrl}
@@ -2303,28 +2264,49 @@ export default function PrintableQuotationPage({
             <>
               <section className="price-highlight">
                 <div className="price-card price-card-muted">
-                  <span className="price-label">パウチ単価</span>
-                  <span className="price-condition">（バルク・セットアップ・金型・銅版除く／税抜）</span>
-                  <strong data-testid="quote-pouch-price-per-piece">
-                    <span className="price-value money">{moneyDisplay(shownTotals.pouchPricePerPiece, undefined, 2)}</span>
-                    <small className="price-unit"> /枚</small>
-                  </strong>
+                  <div className="price-card-head">
+                    <span className="price-label">パウチ単価</span>
+                    <span className="price-condition">（バルク・セットアップ・金型・銅版除く／税抜）</span>
+                  </div>
+                  <div className="price-value-row">
+                    <strong data-testid="quote-pouch-price-per-piece" className="price-value">
+                      <span className="money">{moneyDisplay(shownTotals.pouchPricePerPiece, undefined, 2)}</span>
+                    </strong>
+                    <small className="price-unit">/枚</small>
+                  </div>
                 </div>
                 <div className="price-card price-card-primary">
-                  <span className="price-label">総費用込単価</span>
-                  <span className="price-condition">（金型・銅版含む／税抜）</span>
-                  <strong data-testid="quote-price-per-piece">
-                    <span className="price-value money">{moneyDisplay(shownTotals.pricePerPiece, undefined, 2)}</span>
-                    <small className="price-unit"> /枚</small>
-                  </strong>
+                  <div className="price-card-head">
+                    <span className="price-label">総費用込単価</span>
+                    <span className="price-condition">（金型・銅版含む／税抜）</span>
+                  </div>
+                  <div className="price-value-row">
+                    <strong data-testid="quote-price-per-piece" className="price-value">
+                      <span className="money">{moneyDisplay(shownTotals.pricePerPiece, undefined, 2)}</span>
+                    </strong>
+                    <small className="price-unit">/枚</small>
+                  </div>
                 </div>
                 <div className="price-card">
-                  <span className="price-label">数量</span>
-                  <strong className="price-value"><EditableText value={numberDisplay(form.quantity)} label="数量" className="money" onCommit={commitQuantity} /><small className="price-unit"> 枚</small></strong>
+                  <div className="price-card-head">
+                    <span className="price-label">数量</span>
+                  </div>
+                  <div className="price-value-row">
+                    <strong className="price-value">
+                      <EditableText value={numberDisplay(form.quantity)} label="数量" className="money" onCommit={commitQuantity} />
+                    </strong>
+                    <small className="price-unit">枚</small>
+                  </div>
                 </div>
                 <div className="price-card price-card-total">
-                  <span className="price-label">税込合計</span>
-                  <strong className="price-value"><EditableText value={moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay)} label="税込合計" className="money" onCommit={commitSheetGrandTotal} /></strong>
+                  <div className="price-card-head">
+                    <span className="price-label">税込合計</span>
+                  </div>
+                  <div className="price-value-row">
+                    <strong className="price-value">
+                      <EditableText value={moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay)} label="税込合計" className="money" onCommit={commitSheetGrandTotal} />
+                    </strong>
+                  </div>
                 </div>
               </section>
 

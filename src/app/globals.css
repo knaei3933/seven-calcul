@@ -1102,7 +1102,6 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   box-shadow: 0 12px 34px rgba(15, 23, 42, .12);
   padding: 7mm 8mm 6mm;
   font-family: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "ＭＳ Ｐ明朝", "ＭＳ 明朝", "MS PMincho", "MS Mincho", var(--font-noto-serif-jp), "Noto Serif JP", "Times New Roman", serif;
-  font-feature-settings: "palt" 1;
   font-size: 13.6pt;
   line-height: 1.18;
   display: flex;
@@ -1113,6 +1112,7 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+  zoom: var(--quote-a4-fit-scale, 1);
 }
 .sheet-header { position: relative; display: flex; justify-content: space-between; gap: 10mm; align-items: start; border-bottom: 1px solid #8b96a6; padding-bottom: 3mm; }
 .sheet-header.document-header { display: block; text-align: right; }
@@ -1199,12 +1199,19 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   flex-direction: column;
   gap: .7mm;
   min-width: 0;
-  min-height: 18mm;
+  height: 18mm;
   padding: 1.5mm 1.7mm 1.3mm;
   background: white;
-  border: 1px solid #d8dfe9;
+  border: 1px solid #c9d4e2;
   border-radius: .8mm;
   box-sizing: border-box;
+}
+.price-card-head {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+  gap: .3mm;
 }
 .price-card::before {
   content: "";
@@ -1223,42 +1230,51 @@ body:has(main.supplier-po-page) .global-header { display: none; }
 .price-card .price-condition {
   min-height: 0;
   color: #7a879a;
-  font-size: 7.2pt;
+  font-size: 6.6pt;
   font-weight: 600;
-  line-height: 1.22;
+  line-height: 1.18;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
-.price-card .price-value {
+.price-card .price-value-row {
   margin-top: auto;
   display: flex;
   align-items: baseline;
   justify-content: flex-end;
-  gap: .6mm;
+  flex-wrap: nowrap;
+  gap: .4mm;
   min-width: 0;
   padding-top: 1mm;
   border-top: 1px solid #e4eaf1;
   color: #17223a;
-  font-size: 14.5pt;
+  font-size: 13.5pt;
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+.price-card .price-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
 .price-card .price-unit {
   flex: 0 0 auto;
   color: #64748b;
-  font-size: 7.8pt;
+  font-size: 7pt;
   font-weight: 700;
+  white-space: nowrap;
 }
 .price-card .price-value .money {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.price-card-muted::before { background: #d8dfe9; }
-.price-card-muted { background: #f8fafc; }
-.price-card-primary::before { background: #1f3a5f; }
-.price-card-primary { border-color: #1f3a5f; background: #f8fafc; }
-.price-card-total::before { background: #1f3a5f; }
-.price-card-total { border: 1.2px solid #1f3a5f; background: #f8fafc; }
-.price-card-total .price-value { color: #102038; font-size: 15.5pt; }
+.price-card-muted::before,
+.price-card-primary::before { background: #7f93ab; }
+.price-card-total .price-label,
+.price-card-total .price-value,
+.price-card-total .price-unit { color: #1f3a5f; }
 .quote-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .quote-table th { background: #eef2f7; color: #243447; border: 1px solid #8b96a6; border-top: 1.5px solid #1f3a5f; padding: 1.2mm 1.5mm; font-size: 12.2pt; text-align: center; }
 .quote-table td { border: 1px solid #8b96a6; padding: 1mm 1.4mm; vertical-align: top; background: white; }
@@ -1302,6 +1318,9 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
   min-height: 0;
   margin: 0;
   box-shadow: none;
+}
+#quote-print-measure-host .quote-a4-fit {
+  zoom: 1 !important;
 }
 #quote-pdf-capture-host {
   position: fixed;

@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { PDFDocument } from "pdf-lib";
 import QuotePage from "@/app/quote/quote-client";
 import { buildQuotationPdfFileName } from "@/lib/film-quotation";
 
@@ -10,26 +9,25 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-const { html2pdfCreateMock } = vi.hoisted(() => ({
-  html2pdfCreateMock: vi.fn(),
+const { serializeQuotationPreviewMock } = vi.hoisted(() => ({
+  serializeQuotationPreviewMock: vi.fn(),
 }));
 
-vi.mock("html2pdf.js/dist/html2pdf.min.js", () => ({
-  default: html2pdfCreateMock,
+vi.mock("@/lib/quote-preview-svg", () => ({
+  serializeQuotationPreviewToHtmlDocument: serializeQuotationPreviewMock,
 }));
 
 const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
-const validPdfBytes = await (await PDFDocument.create()).save({ useObjectStreams: true });
-const pdfBlob = Object.assign(new Blob([new Uint8Array(validPdfBytes).buffer as ArrayBuffer], { type: "application/pdf" }), {
-  arrayBuffer: async () => validPdfBytes.slice().buffer,
-});
-let captureControl: { resolve: (output: Blob | Uint8Array) => void; reject: (error: unknown) => void };
-let fromMock: Mock;
+const pdfBlob = new Blob(["%PDF-1.7\n"], { type: "application/pdf" });
 
-function withFontFetch(fetchMock: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
+function jsonResponseForPreviewOr(fetchMock: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
   return vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-    if (String(url).includes("/api/fonts/standard-quotation")) {
-      return new Response(new Uint8Array([0x00, 0x01, 0x00, 0x00]), { status: 200 });
+    const target = String(url);
+    if (target === "/api/quotations/preview-pdf" && init?.method === "POST") {
+      const body = JSON.parse(String(init.body)) as { html?: unknown; fitScale?: unknown };
+      expect(body.html).toContain('id="quote-preview"');
+      expect(body.fitScale).toBeGreaterThanOrEqual(0.65);
+      return new Response(pdfBytes, { status: 200, headers: { "Content-Type": "application/pdf" } });
     }
     return fetchMock(url, init);
   });
@@ -51,41 +49,18 @@ async function issueQuotation(user: ReturnType<typeof userEvent.setup>): Promise
   render(<QuotePage />);
   await fillRequiredIssueFields(user);
   await user.click(screen.getByTestId("save-history"));
-  await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
-  captureControl.resolve(pdfBlob);
+  await waitFor(() => expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.getByTestId("issue-success")).toBeVisible());
   expect(screen.getByTestId("save-history")).toHaveTextContent("発行済");
 }
 
 describe("quotation issuance canonical PDF", () => {
-  beforeEach(async () => {
+  beforeEach(() => {
     sessionStorage.clear();
-    vi.clearAllMocks();
-    fromMock = html2pdfCreateMock;
-    fromMock.mockImplementation(() => ({
-      set() {
-        return this;
-      },
-      from() {
-        return this;
-      },
-      output() {
-        return new Promise<Blob>((resolve, reject) => {
-          captureControl = { resolve: (output) => resolve(output as Blob), reject };
-        });
-      },
-      outputPdf: () => new Promise<Blob>((resolve, reject) => {
-        captureControl = { resolve: (output) => resolve(output as Blob), reject };
-      }),
-    }));
-    captureControl = {
-      resolve: () => {
-        throw new Error("PDF capture was not awaited");
-      },
-      reject: () => {
-        throw new Error("PDF capture failure was not awaited");
-      },
-    };
+    vi.resetAllMocks();
+    serializeQuotationPreviewMock.mockImplementation(() => (
+      `<!doctype html><html lang="ja"><body><article id="quote-preview"></article></body></html>`
+    ));
     vi.stubGlobal("fetch", vi.fn());
     vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
       matches: false,
@@ -117,7 +92,7 @@ describe("quotation issuance canonical PDF", () => {
           customerName: String(payload.customerName),
         }));
         expect(file.name).toContain(quotationNumber === "" ? "無題" : "お見積書_");
-        await expect(new Response(file).arrayBuffer()).resolves.toEqual(validPdfBytes.slice().buffer);
+        expect(file.size).toBeGreaterThan(0);
         return jsonResponse({
           record: { id: 123, quotationNumber },
           created: true,
@@ -126,18 +101,17 @@ describe("quotation issuance canonical PDF", () => {
       }
       throw new Error(`unexpected fetch: ${target}`);
     });
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const user = userEvent.setup();
     render(<QuotePage />);
     await fillRequiredIssueFields(user);
 
     fireEvent.click(screen.getByTestId("save-history"));
-    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
-    captureControl.resolve(pdfBlob);
+    await waitFor(() => expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1));
 
     await waitFor(() => expect(screen.getByTestId("issue-success")).toBeVisible());
     expect(screen.queryByTestId("save-error")).not.toBeInTheDocument();
-    expect(fromMock).toHaveBeenCalledTimes(1);
+    expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/quotations")).toHaveLength(1);
   });
   it("uses quote preview capture without storing a client-visible record first", async () => {
@@ -157,16 +131,15 @@ describe("quotation issuance canonical PDF", () => {
       }
       throw new Error(`unexpected fetch: ${target}`);
     });
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const user = userEvent.setup();
     render(<QuotePage />);
     await fillRequiredIssueFields(user);
 
     await user.click(screen.getByTestId("save-history"));
-    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1));
 
-    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
-    captureControl.resolve(pdfBlob);
+    await waitFor(() => expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByTestId("issue-success")).toBeVisible());
     await waitFor(() => expect(document.getElementById("quote-pdf-capture-host")).toBeNull());
     expect(document.body.hasAttribute("data-quote-pdf-capture")).toBe(false);
@@ -174,14 +147,12 @@ describe("quotation issuance canonical PDF", () => {
 
   it("shows a Japanese generation error without creating a quotation", async () => {
     const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const user = userEvent.setup();
     render(<QuotePage />);
     await fillRequiredIssueFields(user);
-
+    serializeQuotationPreviewMock.mockRejectedValueOnce(new Error("vector generation failed"));
     await user.click(screen.getByTestId("save-history"));
-    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
-    captureControl.reject(new Error("vector generation failed"));
 
     await waitFor(() => expect(screen.getByTestId("save-error")).toHaveTextContent(
       "見積書のA4 PDFを作成できませんでした。もう一度お試しください。",
@@ -204,14 +175,13 @@ describe("quotation issuance canonical PDF", () => {
       }
       throw new Error(`unexpected fetch: ${target} ${init?.method ?? "GET"}`);
     });
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const user = userEvent.setup();
     render(<QuotePage />);
     await fillRequiredIssueFields(user);
 
     await user.click(screen.getByTestId("save-history"));
-    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(1));
-    captureControl.resolve(pdfBlob);
+    await waitFor(() => expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1));
 
     await waitFor(() => expect(screen.getByTestId("save-error")).toHaveTextContent(
       "この見積番号のPDFは既に確定しています。修正見積は別の見積番号で発行してください。",
@@ -250,7 +220,7 @@ describe("quotation issuance canonical PDF", () => {
       }
       throw new Error(`unexpected fetch: ${target} ${init?.method ?? "GET"}`);
     });
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const user = userEvent.setup();
     await issueQuotation(user);
 
@@ -286,8 +256,7 @@ describe("quotation issuance canonical PDF", () => {
 
     await user.click(screen.getByTestId("save-history"));
     expect(sessionStorage.getItem("pouch-last-checklist-url-v1")).toBeNull();
-    await waitFor(() => expect(fromMock).toHaveBeenCalledTimes(2));
-    captureControl.resolve(pdfBlob);
+    await waitFor(() => expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId("save-error")).toHaveTextContent(
       "この見積番号のPDFは既に確定しています。",
     ));
@@ -316,7 +285,7 @@ describe("quotation issuance canonical PDF", () => {
       }
       throw new Error(`unexpected fetch: ${target} ${init?.method ?? "GET"}`);
     });
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const user = userEvent.setup();
     await issueQuotation(user);
 
@@ -347,8 +316,8 @@ describe("quotation issuance canonical PDF", () => {
         },
       }));
       await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
-      expect(fromMock).toHaveBeenCalledTimes(1);
-      await expect(new Response(createObjectURL.mock.calls[0]?.[0]).arrayBuffer()).resolves.toEqual(validPdfBytes.slice().buffer);
+      expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1);
+      await expect(new Response(createObjectURL.mock.calls[0]?.[0]).text()).resolves.toBe("%PDF");
       expect(anchorClick.mock.instances[0]).toMatchObject({
         download: "S7-CANONICAL-004.pdf",
         href: "blob:issued-pdf",
@@ -364,7 +333,7 @@ describe("quotation issuance canonical PDF", () => {
 
   it("uses a clear Japanese error when no issued PDF is available", async () => {
     const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const windowPrint = vi.fn();
     vi.stubGlobal("print", windowPrint);
     const user = userEvent.setup();
@@ -375,7 +344,7 @@ describe("quotation issuance canonical PDF", () => {
     await waitFor(() => expect(screen.getByTestId("save-error")).toHaveTextContent(
       "PDFは発行後に保存されます。先に「見積書を発行」してください。",
     ));
-    expect(fromMock).not.toHaveBeenCalled();
+    expect(serializeQuotationPreviewMock).not.toHaveBeenCalled();
     expect(windowPrint).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -394,7 +363,7 @@ describe("quotation issuance canonical PDF", () => {
       }
       throw new Error(`unexpected fetch: ${target} ${init?.method ?? "GET"}`);
     });
-    vi.stubGlobal("fetch", withFontFetch(fetchMock));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const windowPrint = vi.fn();
     vi.stubGlobal("print", windowPrint);
     const user = userEvent.setup();
@@ -404,7 +373,7 @@ describe("quotation issuance canonical PDF", () => {
     await waitFor(() => expect(screen.getByTestId("save-error")).toHaveTextContent(
       "発行済みPDFが見つかりません。見積書を再度発行してください。",
     ));
-    expect(fromMock).toHaveBeenCalledTimes(1);
+    expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1);
     expect(windowPrint).not.toHaveBeenCalled();
   });
 });
