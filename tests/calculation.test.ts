@@ -356,6 +356,7 @@ describe("digital film", () => {
         skuNames: ["SKU-A", "SKU-B"],
         skuFillMlPerChamber: ["20", "30"],
         skuBulkUnitPrices: ["0.37", "0.37"],
+      skuBulkNames: [" shampoo  A ", "ＳＨＡＭＰＯＯ　ａ"],
       },
       quantity: "10000",
       printingMethod: "digital",
@@ -369,12 +370,19 @@ describe("digital film", () => {
     expect(result.bulkCost).toBe("234580");
   });
 
-  it("requires SKU quantities when more than one SKU is calculated", () => {
-    expect(() => calculatePouchCost({
-      spec: { ...baseSpec, skuCount: 2 },
+  it("keeps legacy multi-SKU records without SKU quantities calculable", () => {
+    const result = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        skuCount: 2,
+        skuNames: ["SKU-A", "SKU-B"],
+      },
       quantity: "10000",
       printingMethod: "digital",
-    })).toThrow("missing_sku_quantities");
+    });
+    expect(result.bulkUsageBySku.map((usage) => usage.quantity)).toEqual(["10000", "10000"]);
+    expect(result.bulkUsageBySku).toHaveLength(2);
+    expect(result.bulkUsageMl).toBe("1382000");
   });
 
   it("uses chamber volume weighting when multiple SKUs share chamber liquids", () => {
@@ -398,12 +406,11 @@ describe("digital film", () => {
       printingMethod: "digital",
     });
 
-    expect(result.bulkUsageBySku.map((usage) => usage.usageMl)).toEqual(["392000", "330000"]);
-    expect(result.bulkUsageBySku.map((usage) => usage.bulkUnitPriceYen)).toEqual(["0.325", "0.325"]);
-    expect(result.bulkUsageBySku.map((usage) => usage.initialChargeMl)).toEqual(["2000", "0"]);
-    expect(result.bulkUsageBySku.map((usage) => usage.testFillMl)).toEqual(["60000", "0"]);
-    expect(result.bulkUsageMl).toBe("722000");
-    expect(result.bulkCost).toBe("234650");
+    expect(result.bulkUsageBySku.map((usage) => usage.usageMl)).toEqual(["304000", "220000"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.initialChargeMl)).toEqual(["4000", "0"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.testFillMl)).toEqual(["80000", "0"]);
+    expect(result.bulkUsageMl).toBe("524000");
+    expect(result.bulkCost).toBe("171200");
   });
 
   it("adds setup overhead separately when SKU bulk liquids differ", () => {
@@ -415,6 +422,7 @@ describe("digital film", () => {
         skuNames: ["SKU-A", "SKU-B"],
         skuFillMlPerChamber: ["30", "30"],
         skuBulkUnitPrices: ["0.37", "0.50"],
+      skuBulkNames: ["Shampoo", "Conditioner"],
       },
       quantity: "10000",
       printingMethod: "digital",

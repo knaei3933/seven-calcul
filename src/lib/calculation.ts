@@ -37,6 +37,7 @@ export interface CostResult {
   testFillMl: string;
   bulkUsageMl: string;
   bulkUsageBySku: BulkSkuUsage[];
+  bulkUsageBySkuLiquid: BulkSkuLiquidUsage[];
   bulkCost: string;
   bulkCostPerPiece: string;
   materialCostPerPiece: string;
@@ -125,6 +126,20 @@ export interface BulkSkuUsage {
   bulkUnitPriceYen: string;
   liquidKey: string;
   usageMl: string;
+  costYen: string;
+  liquids: BulkSkuLiquidUsage[];
+}
+
+export interface BulkSkuLiquidUsage {
+  skuCode: string;
+  skuName: string;
+  liquidName: string;
+  liquidKey: string;
+  quantity: string;
+  usageMl: string;
+  initialChargeMl: string;
+  testFillMl: string;
+  bulkUnitPriceYen: string;
   costYen: string;
 }
 
@@ -249,7 +264,6 @@ function calculatePouchCostCore(
   const size = getSizeMaster(spec);
   if (!Number.isInteger(spec.skuCount) || spec.skuCount <= 0) throw validationError("invalid_sku_count");
   const useSkuQuantities = Array.isArray(spec.skuQuantities);
-  if (spec.skuCount > 1 && !useSkuQuantities) throw validationError("missing_sku_quantities");
   if (useSkuQuantities && spec.skuQuantities!.length !== spec.skuCount) throw validationError("invalid_sku_quantities");
   const skuQuantitiesList: Decimal[] = useSkuQuantities
     ? spec.skuQuantities!.map((value) => {
@@ -264,9 +278,14 @@ function calculatePouchCostCore(
   const useSkuBulkUnitPrices = Array.isArray(spec.skuBulkUnitPrices);
   if (useSkuBulkUnitPrices && spec.skuBulkUnitPrices!.length !== spec.skuCount) throw validationError("invalid_sku_bulk_unit_prices");
   if (useSkuBulkUnitPrices && spec.skuBulkUnitPrices!.some((value) => D(value).lt(0))) throw validationError("invalid_sku_bulk_unit_prices");
+  const useSkuBulkNames = Array.isArray(spec.skuBulkNames);
+  if (useSkuBulkNames && spec.skuBulkNames!.length !== spec.skuCount) throw validationError("invalid_sku_bulk_names");
   const useSkuChambers = Array.isArray(spec.skuChambers);
   if (useSkuChambers && spec.skuChambers!.length !== spec.skuCount) throw validationError("invalid_sku_chambers");
-  if (useSkuChambers && spec.skuChambers!.some((chambers) => chambers.length !== spec.connectedChambers)) throw validationError("invalid_sku_chambers");
+  if (useSkuChambers && spec.skuChambers!.some((chambers) => chambers.length !== spec.connectedChambers
+    || chambers.some((chamber) => D(chamber.fillMl).lte(0) || D(chamber.bulkUnitPrice ?? spec.bulkUnitPrice).lt(0)))) {
+    throw validationError("invalid_sku_chambers");
+  }
   const skuFills: Decimal[] = useSkuFills
     ? spec.skuFillMlPerChamber!.map((value) => {
         const fill = D(value);
@@ -390,91 +409,162 @@ function calculatePouchCostCore(
     filmCostPerPiece: roundUp1(filmTotalRounded.div(quantityD)).toString(),
     skuCosts: skuCosts.map((skuCost) => ({ ...skuCost, filmCost: roundUp1(skuCost.filmCost).toString() })),
   };
-  // バルクはSKUごとの処方で消費量が変わる。平均化せず、各SKUの発注数量で計算する。
+  // バルクは「液名」を同一性の一次キーとする。価格・室の量は判定に使わない。
   const initialChargePerLiquid = initialChargeMl(spec, params);
-  // 室別液体構成は単一SKUの従来処方として保持する。複数SKUはSKU別処方を優先する。
-  const useLiquidComposition = spec.chambers?.length === spec.connectedChambers && skuQuantitiesList.length === 1;
-  // 室別液体を複数SKUと併用するときも、室の処方を捨てない。SKUの充填量を室容積比で配分し、
-  // 単価は充填量の加重平均とする（単純平均による過大計上を防ぐ）。
-  const chamberTotalFill = sum(chamberFills.map((chamber) => D(chamber.fillMl)));
-  const weightedChamberUnitPrice = chamberTotalFill.gt(0)
-    ? sum(chamberFills.map((chamber) => D(chamber.fillMl).times(D(chamber.bulkUnitPrice)))).div(chamberTotalFill)
-    : D(spec.bulkUnitPrice);
-  const liquidGroups = groupChambersByLiquid(chamberFills);
   const chamberCount = quantityD.times(spec.connectedChambers);
   const weightedAvgFill = sum(skuQuantitiesList.map((skuQuantity, index) => skuQuantity.times(skuFills[index]))).div(sum(skuQuantitiesList));
-  const effectiveFillPerChamber = useLiquidComposition ? avgChamberFill : weightedAvgFill;
-  const perLiquidCostResults: LiquidCostResult[] = liquidGroups.map((group) => {
-    const baseFill = quantityD.times(sum(group.fills));
-    const base = baseFill.times(D(1).plus(params.bulkLossRate));
-    const test = D(params.fillTestRuns).times(spec.fillingLanes).times(group.maxFill);
-    const usage = base.plus(initialChargePerLiquid).plus(test);
-    return {
-      liquidName: group.name,
-      bulkUnitPriceYen: group.unitPrice,
+  const effectiveFillPerChamber = spec.chambers?.length === spec.connectedChambers
+    ? avgChamberFill
+    : weightedAvgFill;
+
+  type SkuLiquidUse = {
+    skuIndex: number;
+    roomIndex: number | null;
+    quantity: Decimal;
+    fill: Decimal;
+    roomFill: Decimal;
+    price: Decimal;
+    liquidName: string;
+  };
+  const liquidUses: SkuLiquidUse[] = [];
+  skuQuantitiesList.forEach((skuQuantity, skuIndex) => {
+    const skuChambers = spec.skuChambers?.[skuIndex];
+    if (skuChambers?.length) {
+      skuChambers.forEach((chamber, roomIndex) => {
+        liquidUses.push({
+          skuIndex,
+          roomIndex,
+          quantity: skuQuantity,
+          fill: D(chamber.fillMl),
+          roomFill: D(chamber.fillMl),
+          price: D(chamber.bulkUnitPrice ?? spec.bulkUnitPrice),
+          liquidName: spec.skuBulkNames?.[skuIndex]?.[roomIndex]
+            ?? chamber.liquidName
+            ?? `液体${roomIndex + 1}`,
+        });
+      });
+      return;
+    }
+    if (spec.chambers?.length === spec.connectedChambers) {
+      chamberFills.forEach((chamber, roomIndex) => {
+        liquidUses.push({
+          skuIndex,
+          roomIndex,
+          quantity: skuQuantity,
+          fill: D(chamber.fillMl),
+          roomFill: D(chamber.fillMl),
+          price: D(chamber.bulkUnitPrice),
+          liquidName: spec.skuBulkNames?.[skuIndex]?.[roomIndex]
+            ?? chamber.liquidName
+            ?? `液体${roomIndex + 1}`,
+        });
+      });
+      return;
+    }
+    liquidUses.push({
+      skuIndex,
+      roomIndex: null,
+      quantity: skuQuantity,
+      fill: skuFills[skuIndex].times(spec.connectedChambers),
+      roomFill: skuFills[skuIndex],
+      price: D(spec.skuBulkUnitPrices?.[skuIndex] ?? spec.bulkUnitPrice),
+      // 旧入力には液名が無い。UIの初期値と同じく、先頭SKUの名前（なければ既定名）を使う。
+      liquidName: spec.skuBulkNames?.[skuIndex]?.trim()
+        || spec.skuBulkNames?.[0]?.trim()
+        || "バルク",
+    });
+  });
+
+  const liquidGroups = new Map<string, {
+    liquidName: string;
+    uses: SkuLiquidUse[];
+    maxFill: Decimal;
+    base: Decimal;
+  }>();
+  for (const use of liquidUses) {
+    const liquidKey = normalizeLiquidName(use.liquidName);
+    const group = liquidGroups.get(liquidKey);
+    const base = use.quantity.times(use.fill);
+    if (group) {
+      group.uses.push(use);
+      group.maxFill = Decimal.max(group.maxFill, use.roomFill);
+      group.base = group.base.plus(base);
+    } else {
+      liquidGroups.set(liquidKey, {
+        liquidName: use.liquidName.trim() || "バルク名未設定",
+        uses: [use],
+        maxFill: use.roomFill,
+        base,
+      });
+    }
+  }
+
+  const bulkUsageBySkuLiquid: BulkSkuLiquidUsage[] = [];
+  const aggregatedLiquids: LiquidCostResult[] = [];
+  const liquidCount = liquidGroups.size;
+  for (const [liquidKey, group] of liquidGroups) {
+    const lossFactor = D(1).plus(params.bulkLossRate);
+    const weightedPrice = group.base.gt(0)
+      ? sum(group.uses.map((use) => use.quantity.times(use.fill).times(use.price))).div(group.base)
+      : D(0);
+    const testFill = D(params.fillTestRuns).times(spec.fillingLanes).times(group.maxFill);
+    const usageWithoutOverhead = group.base.times(lossFactor);
+    const usage = usageWithoutOverhead.plus(initialChargePerLiquid).plus(testFill);
+    const groupCost = roundUp1(usage.times(weightedPrice));
+
+    const otherCosts = group.uses.slice(1).map((use) => roundUp1(
+      use.quantity.times(use.roomFill).times(lossFactor).times(weightedPrice),
+    ));
+    const firstCost = groupCost.minus(sum(otherCosts));
+    group.uses.forEach((use, index) => {
+      const isOverhead = index === 0;
+      const baseUsage = use.quantity.times(use.fill).times(lossFactor);
+      const cost = isOverhead ? firstCost : otherCosts[index - 1]!;
+      bulkUsageBySkuLiquid.push({
+        skuCode: `SKU-${use.skuIndex + 1}`,
+        skuName: skuCosts[use.skuIndex]?.name ?? `充填物${use.skuIndex + 1}`,
+        liquidName: group.liquidName,
+        liquidKey,
+        quantity: use.quantity.toString(),
+        usageMl: baseUsage.plus(isOverhead ? initialChargePerLiquid.plus(testFill) : D(0)).toString(),
+        initialChargeMl: isOverhead ? initialChargePerLiquid.toString() : D(0).toString(),
+        testFillMl: isOverhead ? testFill.toString() : D(0).toString(),
+        bulkUnitPriceYen: weightedPrice.toString(),
+        costYen: cost.toString(),
+      });
+    });
+    aggregatedLiquids.push({
+      liquidName: group.liquidName,
+      bulkUnitPriceYen: weightedPrice.toString(),
       usageMl: usage.toString(),
-      testFillMl: test.toString(),
+      testFillMl: testFill.toString(),
       initialChargeMl: initialChargePerLiquid.toString(),
-      costYen: roundUp1(usage.times(D(group.unitPrice))).toString(),
+      costYen: groupCost.toString(),
+    });
+  }
+  bulkUsageBySkuLiquid.sort((left, right) => Number(left.skuCode.slice(4)) - Number(right.skuCode.slice(4)));
+
+  const skuBulkUsages: BulkSkuUsage[] = skuQuantitiesList.map((_quantity, skuIndex) => {
+    const liquids = bulkUsageBySkuLiquid.filter((usage) => usage.skuCode === `SKU-${skuIndex + 1}`);
+    const unitPrice = sum(liquids.map((usage) => D(usage.usageMl).times(D(usage.bulkUnitPriceYen))))
+      .div(sum(liquids.map((usage) => D(usage.usageMl)))).toString();
+    return {
+      skuCode: `SKU-${skuIndex + 1}`,
+      name: skuCosts[skuIndex]?.name ?? `充填物${skuIndex + 1}`,
+      quantity: skuQuantitiesList[skuIndex].toString(),
+      fillMlPerChamber: skuFills[skuIndex].toString(),
+      initialChargeMl: sum(liquids.map((usage) => D(usage.initialChargeMl))).toString(),
+      testFillMl: sum(liquids.map((usage) => D(usage.testFillMl))).toString(),
+      bulkUnitPriceYen: unitPrice,
+      liquidKey: [...new Set(liquids.map((usage) => usage.liquidKey))].join("|"),
+      usageMl: sum(liquids.map((usage) => D(usage.usageMl))).toString(),
+      costYen: sum(liquids.map((usage) => D(usage.costYen))).toString(),
+      liquids,
     };
   });
-  const skuBulkUsages: BulkSkuUsage[] = useLiquidComposition ? [] : (() => {
-    const groups = new Map<string, number[]>();
-    const signatures = skuQuantitiesList.map((_quantity, index) => skuLiquidSignature(spec, index, chamberFills));
-    signatures.forEach((signature, index) => {
-      const indices = groups.get(signature) ?? [];
-      indices.push(index);
-      groups.set(signature, indices);
-    });
-
-    const output: BulkSkuUsage[] = [];
-    for (const groupIndices of groups.values()) {
-      const overheadIndex = groupIndices[0];
-      const groupTestFill = Decimal.max(...groupIndices.map((index) => (
-        D(params.fillTestRuns).times(spec.fillingLanes).times(skuFills[index])
-      )));
-
-      for (const index of groupIndices) {
-        const skuQuantity = skuQuantitiesList[index];
-        const fill = skuFills[index];
-        const base = skuQuantity.times(spec.connectedChambers).times(fill).times(D(1).plus(params.bulkLossRate));
-        const skuChambers = spec.skuChambers?.[index];
-        const useChamberCombo = Boolean(skuChambers?.length) || spec.chambers?.length === spec.connectedChambers;
-        const comboChambers = skuChambers?.length
-          ? skuChambers.map((chamber, chamberIndex) => ({
-            liquidName: chamber.liquidName?.trim() || `液体${chamberIndex + 1}`,
-            fillMl: chamber.fillMl,
-            bulkUnitPrice: chamber.bulkUnitPrice ?? spec.bulkUnitPrice,
-          }))
-          : chamberFills;
-        const comboTotalFill = sum(comboChambers.map((chamber) => D(chamber.fillMl)));
-        const unitPrice = useChamberCombo && comboTotalFill.gt(0)
-          ? sum(comboChambers.map((chamber) => D(chamber.fillMl).times(D(chamber.bulkUnitPrice)))).div(comboTotalFill)
-          : D(spec.skuBulkUnitPrices?.[index] ?? spec.bulkUnitPrice);
-        const isOverheadIndex = index === overheadIndex;
-        const initial = isOverheadIndex ? initialChargePerLiquid : D(0);
-        const test = isOverheadIndex ? groupTestFill : D(0);
-        const name = skuCosts[index]?.name ?? `充填物${index + 1}`;
-        output.push({
-          skuCode: `SKU-${index + 1}`,
-          name,
-          quantity: skuQuantity.toString(),
-          fillMlPerChamber: fill.toString(),
-          initialChargeMl: initial.toString(),
-          testFillMl: test.toString(),
-          bulkUnitPriceYen: unitPrice.toString(),
-          liquidKey: signatures[index],
-          usageMl: base.plus(initial).plus(test).toString(),
-          costYen: roundUp1(base.plus(initial).plus(test).times(unitPrice)).toString(),
-        });
-      }
-    }
-    return output.sort((left, right) => Number(left.skuCode.slice(4)) - Number(right.skuCode.slice(4)));
-  })();
-  const bulkCostResults: Array<LiquidCostResult | BulkSkuUsage> = useLiquidComposition ? perLiquidCostResults : skuBulkUsages;
-  const testFill = sum(bulkCostResults.map((liquid) => D(liquid.testFillMl)));
-  const bulkUsage = sum(bulkCostResults.map((liquid) => D(liquid.usageMl)));
-  const bulkCost = sum(bulkCostResults.map((liquid) => D(liquid.costYen)));
+  const testFill = sum(aggregatedLiquids.map((liquid) => D(liquid.testFillMl)));
+  const bulkUsage = sum(aggregatedLiquids.map((liquid) => D(liquid.usageMl)));
+  const bulkCost = sum(aggregatedLiquids.map((liquid) => D(liquid.costYen)));
   const bulkPerPiece = roundUp1(bulkCost.div(quantityD));
 
   const lanesPerCycle = Math.max(1, Math.floor(spec.fillingLanes / spec.connectedChambers));
@@ -511,7 +601,7 @@ function calculatePouchCostCore(
     D(chamber.fillMl).times(D(1).plus(params.bulkLossRate)).times(D(chamber.bulkUnitPrice))
   )));
   // 初期投入・テスト充填も液体ごとの単価で評価する。
-  const lotBulkCost = sum(bulkCostResults.map((liquid) => (
+  const lotBulkCost = sum(aggregatedLiquids.map((liquid) => (
     D(liquid.initialChargeMl).plus(D(liquid.testFillMl)).times(D(liquid.bulkUnitPriceYen))
   )));
   const singleConnectedBulkCost = perPouchBulkVariable
@@ -589,17 +679,8 @@ function calculatePouchCostCore(
     singleConnectedFillingCostPerPiece: singleConnectedFillingCostPerPiece.toString(),
     singleConnectedProcessingCostPerPiece: singleConnectedProcessingCostPerPiece.toString(),
     connectedFillingSurchargeRate,
-    liquidCount: useLiquidComposition
-      ? liquidGroups.length
-      : new Set(skuBulkUsages.map((usage) => usage.liquidKey)).size,
-    liquids: bulkCostResults.map((liquid) => ({
-      liquidName: "skuCode" in liquid ? liquid.name : liquid.liquidName,
-      bulkUnitPriceYen: liquid.bulkUnitPriceYen,
-      usageMl: liquid.usageMl,
-      testFillMl: liquid.testFillMl,
-      initialChargeMl: liquid.initialChargeMl,
-      costYen: liquid.costYen,
-    })),
+    liquidCount,
+    liquids: aggregatedLiquids,
     chambers: chamberFills.map((chamber, index) => ({
       position: index + 1,
       liquidName: chamber.liquidName,
@@ -607,13 +688,11 @@ function calculatePouchCostCore(
       bulkUnitPriceYen: chamber.bulkUnitPrice,
     })),
     bulkLossRate: params.bulkLossRate,
-    initialChargeMl: (useLiquidComposition
-      ? initialChargePerLiquid.times(liquidGroups.length)
-      : initialChargePerLiquid.times(new Set(skuBulkUsages.map((usage) => usage.liquidKey)).size)
-    ).toString(),
+    initialChargeMl: initialChargePerLiquid.times(liquidCount).toString(),
     testFillMl: testFill.toString(),
     bulkUsageMl: bulkUsage.toString(),
     bulkUsageBySku: skuBulkUsages,
+    bulkUsageBySkuLiquid,
     bulkCost: bulkCost.toString(),
     bulkCostPerPiece: bulkPerPiece.toString(),
     materialCostPerPiece: D(filmWithSellerProfit.filmCostPerPiece).plus(bulkPerPiece).toString(),
@@ -993,25 +1072,8 @@ function groupChambersByLiquid(chambers: ResolvedChamberFill[]) {
   return [...groups.values()];
 }
 
-function skuLiquidSignature(
-  spec: PouchSpec,
-  index: number,
-  fallbackChambers: ResolvedChamberFill[],
-): string {
-  const skuChambers = spec.skuChambers?.[index];
-  if (skuChambers?.length) {
-    return canonicalize(skuChambers.map((chamber) => ({
-      liquidName: chamber.liquidName?.trim() || `液体${index + 1}`,
-      fillMl: chamber.fillMl,
-      bulkUnitPrice: chamber.bulkUnitPrice ?? spec.bulkUnitPrice,
-    })));
-  }
-  if (spec.chambers?.length === spec.connectedChambers) {
-    return canonicalize(fallbackChambers);
-  }
-  // 現行UIにはSKU別液体ID/名前が無い。単一室構成では、存在する値である
-  // バルク単価を同一性のキーとして使う（同価値＝同液と扱う）。
-  return canonicalize({ bulkUnitPrice: spec.skuBulkUnitPrices?.[index] ?? spec.bulkUnitPrice });
+function normalizeLiquidName(value: string): string {
+  return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 }
 
 function unresolvedWarnings(spec: PouchSpec, size: SizeMaster, params: CostParameters): WarningCode[] {

@@ -1,7 +1,9 @@
+import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const getSessionUser = vi.fn();
 const newPage = vi.fn();
+const fontCacheDirectory = `/tmp/pouch-preview-pdf-test-${process.pid}`;
 
 vi.mock("@/lib/api-auth", () => ({
   getSessionUser: (request: Request) => getSessionUser(request),
@@ -38,11 +40,25 @@ describe("quotation preview PDF API", () => {
     vi.clearAllMocks();
     process.env.PUBLIC_ORIGIN = "http://127.0.0.1:3000";
     (process.env as { NODE_ENV?: string }).NODE_ENV = "test";
+    process.env.PREVIEW_FONT_CACHE_DIR = fontCacheDirectory;
     getSessionUser.mockResolvedValue({ id: 1, email: "user@example.test" });
+    newPage.mockImplementation(async () => ({
+      route: vi.fn(async () => {}),
+      setContent: vi.fn(async () => {}),
+      emulateMedia: vi.fn(async () => {}),
+      evaluate: vi.fn(async (_operation: unknown, budget?: number) => ({
+        ratio: 2, measured: (budget ?? 1) * 2, hasSheet: true, hasFit: true,
+      })),
+      pdf: vi.fn(async () => {
+        throw new Error("first request stopped");
+      }),
+      close: vi.fn(async () => {}),
+    }));
   });
 
   afterEach(() => {
     process.env = { ...originalEnv };
+    rmSync(fontCacheDirectory, { recursive: true, force: true });
   });
 
   it("rejects unauthenticated requests before validating HTML", async () => {
@@ -59,6 +75,87 @@ describe("quotation preview PDF API", () => {
     }, { origin: "http://169.254.169.254", "content-length": "141" }));
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "invalid_preview_origin" });
+  });
+
+  it("accepts additional configured origin aliases", async () => {
+    delete process.env.PUBLIC_ORIGIN;
+    process.env.PREVIEW_PDF_ALLOWED_ORIGINS = " https://quote.example.test , https://preview.example.test ";
+    const response = await POST(createRequest({
+      html: '<html lang="ja"><head><meta http-equiv="Content-Security-Policy" content="default-src none"></head><body></body></html>',
+      fitScale: 1,
+    }, { origin: "https://preview.example.test", "content-length": "137" }));
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({ error: "quotation_pdf_overflow" });
+  });
+
+  it("rejects chunked bodies without a content length", async () => {
+    const request = createRequest({ html: "<html></html>" }, { origin: "http://127.0.0.1:3000" });
+    request.headers.delete("content-length");
+    const response = await POST(request);
+    expect(response.status).toBe(413);
+    await expect(response.json()).resolves.toMatchObject({ error: "invalid_preview_size" });
+  });
+
+  it("limits concurrent browser work with a readable response", async () => {
+    const html = '<html lang="ja"><head><meta http-equiv="Content-Security-Policy" content="default-src none"></head><body></body></html>';
+    const body = JSON.stringify({ html, fitScale: 1 });
+    const releaseFirstPageRef: Array<() => void> = [];
+    newPage.mockImplementation(async () => ({
+      route: vi.fn(async () => {}),
+      setContent: vi.fn(() => new Promise<void>((resolve) => {
+        releaseFirstPageRef.push(() => resolve());
+      })),
+      emulateMedia: vi.fn(async () => {}),
+      evaluate: vi.fn(async () => ({ ratio: 1, measured: 1123, hasSheet: true, hasFit: true })),
+      pdf: vi.fn(async () => {
+        throw new Error("first request stopped");
+      }),
+      close: vi.fn(async () => {}),
+    }));
+    const first = POST(createRequest({ html, fitScale: 1 }, {
+      origin: "http://127.0.0.1:3000",
+      "content-length": String(body.length),
+    }));
+    await vi.waitFor(() => expect(releaseFirstPageRef).toHaveLength(1));
+    const second = await POST(createRequest({ html, fitScale: 1 }, {
+      origin: "http://127.0.0.1:3000",
+      "content-length": String(body.length),
+    }));
+    expect(second.status).toBe(429);
+    await expect(second.json()).resolves.toMatchObject({ error: "preview_pdf_busy" });
+    releaseFirstPageRef[0]?.();
+    const firstResponse = await first;
+    expect(firstResponse.status).toBe(500);
+    expect(newPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks a same-origin redirect before following its destination", async () => {
+    const route = {
+      request: () => ({
+        method: () => "GET",
+        url: () => "http://127.0.0.1:3000/media/font.ttf",
+      }),
+      fetch: vi.fn(async () => ({ status: () => 302 })),
+      abort: vi.fn(async () => {}),
+    };
+    newPage.mockImplementation(async () => ({
+      route: (pattern: unknown, handler: (routeArgument: typeof route) => Promise<void>) => handler(route),
+      setContent: vi.fn(async () => {}),
+      emulateMedia: vi.fn(async () => {}),
+      evaluate: vi.fn(async () => {
+        throw new Error("redirect test stopped");
+      }),
+      pdf: vi.fn(async () => Buffer.from("%PDF-1.4\n")),
+      close: vi.fn(async () => {}),
+    }));
+    const html = '<html lang="ja"><head><meta http-equiv="Content-Security-Policy" content="default-src none"></head><body><div class="a4-sheet"><div class="quote-a4-fit"></div></div></body></html>';
+    const body = { html, fitScale: 1 };
+    await POST(createRequest(body, {
+      origin: "http://127.0.0.1:3000",
+      "content-length": String(JSON.stringify(body).length),
+    }));
+    expect(route.fetch).toHaveBeenCalledWith(expect.objectContaining({ maxRedirects: 0 }));
+    expect(route.abort).toHaveBeenCalledWith("blockedbyclient");
   });
 
   it("rejects executable HTML without launching a browser", async () => {

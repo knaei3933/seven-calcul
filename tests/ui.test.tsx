@@ -263,7 +263,7 @@ describe("quotation UI", () => {
       spec: {
         sizeKey: "mouthwash-40x145", customWidthMm: "40", customLengthMm: "145", fillMlPerChamber: "30", connectedChambers: 1,
         fillingMethod: "hopper", fillingLanes: 4, isCustom: false, colorCount: 4, bulkUnitPrice: "0",
-        skuCount: 2,
+        skuCount: 2, skuQuantities: ["10000", "10000"], skuBulkNames: ["ＳＡＭＥ  bulk", "  same   BULK "],
       },
       quantity: "20000", printingMethod: "digital", recommendationMode: true,
     });

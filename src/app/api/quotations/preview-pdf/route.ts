@@ -16,6 +16,8 @@ type PreviewPdfRequest = {
 
 class PreviewConfigurationError extends Error {}
 
+class PreviewBusyError extends Error {}
+
 const ALLOWED_FIT_SCALE_RANGE = { min: 0.65, max: 1 } as const;
 const A4_HEIGHT_PX = 1123;
 const MAX_REQUEST_BYTES = 5_000_000;
@@ -23,7 +25,7 @@ const OVERFLOW_MESSAGE = "見積書の内容がA4 1ページに収まりませ�
 const PREVIEW_PAGE_TIMEOUT_MS = 10_000;
 const PREVIEW_OPERATION_TIMEOUT_MS = 5_000;
 const PREVIEW_TOTAL_TIMEOUT_MS = 25_000;
-const activePreviewSlots = new Map<number, number>();
+let activePreviewSlots = 0;
 
 function normalizeConfiguredOrigin(value: string | undefined): string | null {
   if (!value?.trim()) return null;
@@ -40,6 +42,7 @@ function normalizeConfiguredOrigin(value: string | undefined): string | null {
 function configuredPreviewOrigins(): string[] {
   const configured = [
     process.env.PUBLIC_ORIGIN,
+    ...(process.env.PREVIEW_PDF_ALLOWED_ORIGINS ?? "").split(","),
     process.env.NEXT_PUBLIC_APP_URL,
     process.env.VERCEL_PROJECT_PRODUCTION_URL,
     process.env.VERCEL_URL,
@@ -48,7 +51,6 @@ function configuredPreviewOrigins(): string[] {
     .filter((origin): origin is string => Boolean(origin));
   const unique = [...new Set(configured)];
   if (unique.length > 0) return unique;
-  if (process.env.VERCEL === "1") return ["https://seven-calcul.vercel.app"];
   // 開発環境のみPORTから固定値を作る。リクエストヘッダーは基準に使わない。
   if (process.env.NODE_ENV !== "production") {
     const port = process.env.PORT ?? "3000";
@@ -61,7 +63,9 @@ let previewFontsPromise: Promise<void> | null = null;
 
 async function installPreviewFonts(): Promise<void> {
   const fontDirectory = path.join(process.cwd(), "src", "fonts");
-  const targetDirectory = path.join(tmpdir(), "fonts", "fonts", "NotoSansJP");
+  const targetDirectory = process.env.PREVIEW_FONT_CACHE_DIR
+    ? path.join(process.env.PREVIEW_FONT_CACHE_DIR, "NotoSansJP")
+    : path.join(tmpdir(), "fonts", "fonts", "NotoSansJP");
   await mkdir(targetDirectory, { recursive: true });
   const copies = [
     ["NotoSansJP-Quotation-Regular.ttf", "NotoSansJP-Regular.ttf"],
@@ -69,7 +73,10 @@ async function installPreviewFonts(): Promise<void> {
   ] as const;
   for (const [sourceName, targetName] of copies) {
     try {
-      await copyFile(path.join(fontDirectory, sourceName), path.join(targetDirectory, targetName));
+      await copyFile(
+        path.join(/*turbopackIgnore: true*/ fontDirectory, sourceName),
+        path.join(targetDirectory, targetName),
+      );
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") throw error;
     }
@@ -114,16 +121,15 @@ async function getBrowser(): Promise<Browser> {
   });
 }
 
-async function acquirePreviewSlot(userId: number): Promise<void> {
-  const active = activePreviewSlots.get(userId) ?? 0;
-  if (active >= 1) throw new PreviewConfigurationError("PDF作成中です。完了してから再度実行してください。");
-  activePreviewSlots.set(userId, active + 1);
+async function acquirePreviewSlot(): Promise<void> {
+  if (activePreviewSlots >= 1) {
+    throw new PreviewBusyError("PDF作成中です。完了してから再度実行してください。");
+  }
+  activePreviewSlots += 1;
 }
 
-function releasePreviewSlot(userId: number): void {
-  const active = activePreviewSlots.get(userId) ?? 0;
-  if (active <= 1) activePreviewSlots.delete(userId);
-  else activePreviewSlots.set(userId, active - 1);
+function releasePreviewSlot(): void {
+  activePreviewSlots = Math.max(0, activePreviewSlots - 1);
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -143,7 +149,7 @@ export async function POST(request: Request): Promise<Response> {
   if (!declaredMatches) return NextResponse.json({ error: "invalid_preview_origin" }, { status: 400 });
 
   const contentLength = Number(request.headers.get("content-length"));
-  if (!Number.isInteger(contentLength) || contentLength < 0 || contentLength > MAX_REQUEST_BYTES) {
+  if (!Number.isInteger(contentLength) || contentLength <= 0 || contentLength > MAX_REQUEST_BYTES) {
     return NextResponse.json({
       error: "invalid_preview_size",
       message: `見積書HTMLが大きすぎます（上限${Math.floor(MAX_REQUEST_BYTES / 1024 / 1024)}MB）。`,
@@ -176,25 +182,35 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ error: "invalid_preview_html" }, { status: 400 });
   }
 
-  await acquirePreviewSlot(user.id);
   let browser: Browser | null = null;
   let page = null;
   const deadline = Date.now() + PREVIEW_TOTAL_TIMEOUT_MS;
   try {
+    await acquirePreviewSlot();
     browser = await getBrowser();
     // ユーザーHTMLではJavaScriptを実行させない。描画に必要なレイアウト操作はCDP経由で行う。
     page = await browser.newPage({
       viewport: { width: 1_100, height: A4_HEIGHT_PX },
       javaScriptEnabled: false,
     });
-    await page.route("**/*", (route) => {
+    await page.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       const sameOrigin = origins.includes(url.origin) && /^https?:$/i.test(url.protocol);
       const allowedAsset = /^\/_next\/static\//.test(url.pathname)
         || /\.(?:png|jpe?g|webp|svg|ttf|woff2?)$/i.test(url.pathname);
-      if (sameOrigin && request.method() === "GET" && allowedAsset) return void route.continue();
-      return void route.abort("blockedbyclient");
+      if (!sameOrigin || request.method() !== "GET" || !allowedAsset) {
+        await route.abort("blockedbyclient");
+        return;
+      }
+      // route.continueは30xの行き先を検査できない。自前fetchで1段目だけ受け、
+      // リダイレクト応答はその時点で遮断する。
+      const response = await route.fetch({ maxRedirects: 0, timeout: PREVIEW_OPERATION_TIMEOUT_MS });
+      if (response.status() >= 300 && response.status() < 400) {
+        await route.abort("blockedbyclient");
+        return;
+      }
+      await route.fulfill({ response });
     });
     await withTimeout(page.emulateMedia({ media: "print" }), "emulateMedia", PREVIEW_OPERATION_TIMEOUT_MS, deadline);
     // headless Chromium 152ではzoomのレイアウト再計算が安定しないため、
@@ -281,10 +297,16 @@ export async function POST(request: Request): Promise<Response> {
       },
     });
   } catch (error) {
+    if (error instanceof PreviewBusyError) {
+      return NextResponse.json({ error: "preview_pdf_busy", message: error.message }, { status: 429 });
+    }
+    if (error instanceof PreviewConfigurationError) {
+      return NextResponse.json({ error: "invalid_preview_html", message: error.message }, { status: 400 });
+    }
     console.error("[preview-pdf] generation failed", error);
     return NextResponse.json({ error: "preview_pdf_failed" }, { status: 500 });
   } finally {
-    releasePreviewSlot(user.id);
+    releasePreviewSlot();
     await page?.close().catch(() => {});
     if (browser) {
       try {

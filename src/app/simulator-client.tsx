@@ -1073,7 +1073,7 @@ export default function QuotationPage({
     chamberLiquidsEnabled: false,
     skuCount: "1",
     skus: [
-      { name: "", quantity: "10000", fillMl: "3", colorCount: "4" },
+      { name: "", bulkName: "", bulkUnitPrice: "0", quantity: "10000", fillMl: "3", colorCount: "4", chamberNames: [] as string[] },
     ],
   });
   const [parameters, setParameters] = useState<CostParameters>(defaultParameters);
@@ -1247,7 +1247,9 @@ export default function QuotationPage({
     ...parameters,
     productionSpeedPerMinute: effectiveProductionSpeedInput,
   }), [parameters, effectiveProductionSpeedInput]);
-  const skuDisplayName = (index: number) => form.skus[index]?.name.trim() || `充填物${index + 1}`;
+  const skuDisplayName = useCallback((index: number) => (
+    form.skus[index]?.name.trim() || `充填物${index + 1}`
+  ), [form.skus]);
   const normalizedGravureParameters = normalizeGravureParameters(gravureParameters);
   const positive = customDimensionsValid
     && isPositiveDecimalInput(form.quantity)
@@ -1286,9 +1288,18 @@ export default function QuotationPage({
     skuCount,
     skuQuantities: form.skus.map((sku) => sku.quantity),
     skuNames: form.skus.map((sku) => sku.name),
+    skuBulkNames: form.skus.map((sku, index) => sku.bulkName || (index === 0 ? skuDisplayName(0) : form.skus[0]?.bulkName || skuDisplayName(0))),
+    skuBulkUnitPrices: form.skus.map((sku) => sku.bulkUnitPrice || form.bulkPrice),
     skuFillMlPerChamber: form.skus.map((sku) => sku.fillMl),
     skuColorCounts: form.skus.map((sku) => sku.colorCount),
-  }), [form, skuCount, weightedAvgFill, chamberConfigActive, chamberFillsValid, chamberAvgFill]);
+    ...(chamberConfigActive && chamberFillsValid ? {
+      skuChambers: form.skus.map((sku) => form.chambers.map((chamber, roomIndex) => ({
+        liquidName: sku.chamberNames[roomIndex] || chamber.name,
+        fillMl: chamber.fill,
+        bulkUnitPrice: chamber.price,
+      }))),
+    } : {}),
+  }), [form, skuCount, skuDisplayName, weightedAvgFill, chamberConfigActive, chamberFillsValid, chamberAvgFill]);
   const copperPlateColorTotal = form.skus.reduce(
     (total, sku) => total + (isNonNegativeDecimalInput(sku.colorCount) ? Math.ceil(Number(sku.colorCount)) : 0),
     0,
@@ -2438,6 +2449,47 @@ export default function QuotationPage({
                       <input id={`sku-name-${index}`} data-testid={`sku-name-${index}`} placeholder={`充填物${index + 1}`} value={sku.name} onChange={(event) => setForm((old) => ({ ...old, skus: old.skus.map((value, i) => (i === index ? { ...value, name: event.target.value } : value)) }))} />
                     </Field>
                     <div className="sku-card-grid">
+                      <Field label="バルク（液）名" htmlFor={`sku-bulk-name-${index}`}>
+                        <input
+                          id={`sku-bulk-name-${index}`}
+                          data-testid={`sku-bulk-name-${index}`}
+                          value={sku.bulkName}
+                          placeholder={index === 0 ? (form.skus[0]?.name.trim() || "充填物1") : (form.skus[0]?.bulkName || form.skus[0]?.name.trim() || "充填物1")}
+                          onChange={(event) => setForm((old) => ({ ...old, skus: old.skus.map((value, i) => (i === index ? { ...value, bulkName: event.target.value } : value)) }))}
+                        />
+                      </Field>
+                      <Field label="バルク単価 (円/g)" htmlFor={`sku-bulk-price-${index}`}>
+                        <input
+                          id={`sku-bulk-price-${index}`}
+                          data-testid={`sku-bulk-price-${index}`}
+                          inputMode="decimal"
+                          disabled={chamberConfigActive}
+                          value={sku.bulkUnitPrice}
+                          onChange={(event) => setForm((old) => ({ ...old, skus: old.skus.map((value, i) => (i === index ? { ...value, bulkUnitPrice: event.target.value } : value)) }))}
+                        />
+                      </Field>
+                    </div>
+                    {chamberConfigActive ? (
+                      <div className="sku-card-grid">
+                        {form.chambers.map((chamber, roomIndex) => (
+                          <Field key={`${index}-${roomIndex}`} label={`${roomIndex + 1}室 バルク名`} htmlFor={`sku-chamber-name-${index}-${roomIndex}`}>
+                            <input
+                              id={`sku-chamber-name-${index}-${roomIndex}`}
+                              data-testid={`sku-chamber-name-${index}-${roomIndex}`}
+                              value={sku.chamberNames[roomIndex] ?? chamber.name}
+                              onChange={(event) => setForm((old) => ({
+                                ...old,
+                                skus: old.skus.map((value, i) => (i === index ? {
+                                  ...value,
+                                  chamberNames: value.chamberNames.map((name, room) => (room === roomIndex ? event.target.value : name)),
+                                } : value)),
+                              }))}
+                            />
+                          </Field>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div className="sku-card-grid">
                       <Field label="発注枚数" htmlFor={`sku-quantity-${index}`}>
                         <input
                           id={`sku-quantity-${index}`}
@@ -2484,7 +2536,10 @@ export default function QuotationPage({
                 fill: old.chambers[0]?.fill ?? old.skus[0]?.fillMl ?? "3",
                 price: old.chambers[0]?.price ?? old.bulkPrice,
               });
-              return { ...old, connected: value, chambers };
+              return { ...old, connected: value, chambers, skus: old.skus.map((sku) => ({
+                ...sku,
+                chamberNames: Array.from({ length: count }, (_, roomIndex) => sku.chamberNames[roomIndex] ?? chambers[roomIndex]?.name ?? ""),
+              })) };
             })} aria-label={`${value}連`} />{value}連</label>)}</div>
               <p className="help" data-testid="total-fill">{chamberConfigActive
                 ? `1枚あたり総充填量＝${form.chambers.map((chamber, index) => `${index + 1}室 ${formatNumber(Number(chamber.fill) || 0)}ml`).join("＋")}＝${formatNumber(chamberTotalFill, 3)} ml`
@@ -2508,7 +2563,10 @@ export default function QuotationPage({
                           fill: old.chambers[0]?.fill ?? old.skus[0]?.fillMl ?? "3",
                           price: old.chambers[0]?.price ?? old.bulkPrice,
                         });
-                        return { ...old, chamberLiquidsEnabled: true, chambers };
+                        return { ...old, chamberLiquidsEnabled: true, chambers, skus: old.skus.map((sku) => ({
+                          ...sku,
+                          chamberNames: Array.from({ length: count }, (_, roomIndex) => sku.chamberNames[roomIndex] ?? chambers[roomIndex]?.name ?? ""),
+                        })) };
                       });
                     }}
                   />
@@ -2606,7 +2664,7 @@ export default function QuotationPage({
             <div className="field-row">
               {chamberConfigActive
                 ? <div className="field"><span>バルク単価 (円/g)</span><p className="help" data-testid="bulk-price-note">バルク単価は室ごとの液体設定の各行で入力します（ここでは入力しません）。</p></div>
-                : <Field label="バルク単価 (円/g)" htmlFor="bulk"><input id="bulk" inputMode="decimal" value={form.bulkPrice} onChange={(e) => set("bulkPrice", e.target.value)} /></Field>}
+                : <Field label="バルク単価 (円/g)" htmlFor="bulk"><input id="bulk" inputMode="decimal" value={form.bulkPrice} onChange={(e) => setForm((old) => ({ ...old, bulkPrice: e.target.value, skus: old.skus.map((sku) => ({ ...sku, bulkUnitPrice: e.target.value })) }))} /></Field>}
             </div>
             <div className="setup-input-group" data-testid="setup-input-group">
               <p className="setup-input-title">セットアップ費用</p>
@@ -3326,8 +3384,19 @@ function redistributeSkuQuantities(total: string, count: number): string[] {
   return Array.from({ length: count }, (_, index) => String(base + (index < remainder ? 1 : 0)));
 }
 
-interface SkuEntry { name: string; quantity: string; fillMl: string; colorCount: string; }
-type ChecklistSkuContext = SkuEntry & { requiredLengthM?: string; orderLengthM?: string; };
+interface SkuEntry {
+  name: string;
+  bulkName: string;
+  bulkUnitPrice: string;
+  quantity: string;
+  fillMl: string;
+  colorCount: string;
+  chamberNames: string[];
+}
+type ChecklistSkuContext = Pick<SkuEntry, "name" | "quantity" | "fillMl" | "colorCount"> & {
+  requiredLengthM?: string;
+  orderLengthM?: string;
+};
 
 function redistributeSkus(skus: SkuEntry[], total: string): SkuEntry[] {
   const quantities = redistributeSkuQuantities(total, skus.length);
@@ -3335,15 +3404,23 @@ function redistributeSkus(skus: SkuEntry[], total: string): SkuEntry[] {
   return skus.map((sku, index) => ({ ...sku, quantity: quantities[index] }));
 }
 
-function resizeSkus(form: { skus: SkuEntry[]; quantity: string }, count: number): SkuEntry[] {
+function resizeSkus(form: {
+  skus: SkuEntry[];
+  quantity: string;
+  bulkPrice: string;
+  chambers: { name: string; fill: string; price: string }[];
+}, count: number): SkuEntry[] {
   if (count <= 0) return [];
   const quantities = redistributeSkuQuantities(form.quantity, count);
   const template = form.skus[0];
   return Array.from({ length: count }, (_, index) => form.skus[index] ?? {
     name: "",
+    bulkName: template?.bulkName ?? "",
+    bulkUnitPrice: template?.bulkUnitPrice ?? form.bulkPrice,
     quantity: quantities[index] ?? template?.quantity ?? "",
     fillMl: template?.fillMl ?? "3",
     colorCount: template?.colorCount ?? "4",
+    chamberNames: Array.from({ length: form.chambers.length }, (_, roomIndex) => template?.chamberNames[roomIndex] ?? form.chambers[roomIndex]?.name ?? ""),
   }).map((sku, index2) => ({ ...sku, quantity: quantities[index2] ?? sku.quantity }));
 }
 function isNumericInput(value: string) { return typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)); }

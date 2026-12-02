@@ -2252,15 +2252,38 @@ export default function PrintableQuotationPage({
                     ? `${calculationChecklistSnapshot.chambers.map((chamber) => `${chamber.position}室:${chamber.liquidName} ${formatNumber(chamber.fillMl)}ml`).join("／")} ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`
                     : `${formatNumber(calculationChecklistSnapshot.fillMlPerChamber)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`)
                 : "-"}</dd></div>
-              {D(calculationChecklistSnapshot?.bulkUsageMl ?? "0").gt(0) ? (
-                <div>
-                  <dt>バルク量</dt>
-                  <dd data-testid="bulk-supply-amount">
-                    {calculationChecklistSnapshot?.skus && calculationChecklistSnapshot.skus.length > 1 && calculationChecklistSnapshot.bulkUsageBySku?.length
-                      ? `${calculationChecklistSnapshot.bulkUsageBySku.map((usage, index) => `${form.skuNames[index]?.trim() || calculationChecklistSnapshot.skus![index]?.name || usage.name} ${formatNumber(usage.usageMl)}g`).join("／")} ／ 合計 ${formatNumber(calculationChecklistSnapshot.bulkUsageMl)}g（貴社ご支給ください）`
-                      : `${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")}g（貴社ご支給ください）`}
-                  </dd>
-                </div>
+	              {D(calculationChecklistSnapshot?.bulkUsageMl ?? "0").gt(0) ? (
+	                <div>
+	                  <dt>バルク量</dt>
+	                  <dd data-testid="bulk-supply-amount">
+	                    {calculationChecklistSnapshot?.bulkUsageBySku?.length ? (
+	                      <>
+	                        {calculationChecklistSnapshot.bulkUsageBySku.map((usage, index) => {
+	                          const usageLiquids = calculationChecklistSnapshot.bulkUsageBySkuLiquid?.filter((liquid) => liquid.skuCode === usage.skuCode)
+	                            ?? usage.liquids
+	                            ?? [];
+	                          const liquidText = usageLiquids.length > 1
+	                            ? `（${usageLiquids.map((liquid) => `${liquid.liquidName} ${formatNumber(liquid.usageMl)}g`).join("／")}）`
+	                            : "";
+	                          return (
+	                            <span className="bulk-usage-row" key={usage.skuCode}>
+	                              {`${form.skuNames[index]?.trim() || calculationChecklistSnapshot.skus?.[index]?.name || usage.name} ${formatNumber(usage.usageMl)}g${liquidText}`}
+	                            </span>
+	                          );
+	                        })}
+	                        <span className="bulk-usage-total">
+	                          {`合計 ${formatNumber(calculationChecklistSnapshot.bulkUsageMl)}g`}
+	                        </span>
+	                        {calculationChecklistSnapshot.liquids && calculationChecklistSnapshot.liquids.length > 1 ? (
+	                          <span className="bulk-usage-liquid-total">
+	                            {`液別合計 ${calculationChecklistSnapshot.liquids.map((liquid) => `${liquid.liquidName} ${formatNumber(liquid.usageMl)}g`).join("／")}`}
+	                          </span>
+	                        ) : null}
+	                        <span className="bulk-usage-note">（貴社ご支給ください）</span>
+	                      </>
+	                    ) : `${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")}g（貴社ご支給ください）`}
+	                  </dd>
+	                </div>
               ) : null}
               <div><dt>フィルム構成</dt><dd><EditableText value={form.filmComposition || DEFAULT_FILM_COMPOSITION} label="フィルム構成" onCommit={(next) => update("filmComposition", next.trim())} /></dd></div>
               {calculationChecklistSnapshot?.skus?.length ? (
