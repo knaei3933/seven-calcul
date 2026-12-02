@@ -1101,9 +1101,10 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   border-bottom: 0;
   box-shadow: 0 12px 34px rgba(15, 23, 42, .12);
   padding: 7mm 8mm 6mm;
-  font-family: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "ＭＳ Ｐ明朝", "ＭＳ 明朝", "MS PMincho", "MS Mincho", var(--font-noto-serif-jp), "Noto Serif JP", "Times New Roman", serif;
+  font-family: var(--font-noto-sans-jp), "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
   font-size: 13.6pt;
   line-height: 1.18;
+  font-variant-numeric: tabular-nums;
   display: flex;
   flex-direction: column;
 }
@@ -3251,7 +3252,7 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
   width: 100%;
   min-height: 297mm;
   padding: 10mm 13mm 8mm;
-  font-family: var(--font-noto-serif-jp), "Hiragino Mincho ProN", "Yu Mincho", serif;
+  font-family: var(--font-noto-sans-jp), "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
   font-size: 9.7pt;
   line-height: 1.42;
   color: #1e293b;

@@ -347,6 +347,25 @@ describe("digital film", () => {
     expect(result.film.shippingTrips).toBe("4");
   });
 
+  it("calculates bulk usage for each SKU without averaging different fills", () => {
+    const result = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        skuCount: 2,
+        skuQuantities: ["4000", "6000"],
+        skuNames: ["SKU-A", "SKU-B"],
+        skuFillMlPerChamber: ["20", "30"],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+
+    expect(result.bulkUsageBySku.map((usage) => usage.name)).toEqual(["SKU-A", "SKU-B"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.usageMl)).toEqual(["218000", "458000"]);
+    expect(result.bulkUsageMl).toBe("676000");
+    expect(result.bulkCost).toBe("250120");
+  });
+
   it("divides film capacity by connected chambers for sellable pouches", () => {
     const result = calculatePouchCost({
       spec: {

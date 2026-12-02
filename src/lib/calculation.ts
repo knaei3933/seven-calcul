@@ -36,6 +36,7 @@ export interface CostResult {
   initialChargeMl: string;
   testFillMl: string;
   bulkUsageMl: string;
+  bulkUsageBySku: BulkSkuUsage[];
   bulkCost: string;
   bulkCostPerPiece: string;
   materialCostPerPiece: string;
@@ -111,6 +112,18 @@ export interface LiquidCostResult {
   usageMl: string;
   testFillMl: string;
   initialChargeMl: string;
+  costYen: string;
+}
+
+export interface BulkSkuUsage {
+  skuCode: string;
+  name: string;
+  quantity: string;
+  fillMlPerChamber: string;
+  initialChargeMl: string;
+  testFillMl: string;
+  bulkUnitPriceYen: string;
+  usageMl: string;
   costYen: string;
 }
 
@@ -369,15 +382,16 @@ function calculatePouchCostCore(
     filmCostPerPiece: roundUp1(filmTotalRounded.div(quantityD)).toString(),
     skuCosts: skuCosts.map((skuCost) => ({ ...skuCost, filmCost: roundUp1(skuCost.filmCost).toString() })),
   };
+  // バルクはSKUごとの処方で消費量が変わる。平均化せず、各SKUの発注数量で計算する。
   const initialChargePerLiquid = initialChargeMl(spec, params);
-  // 室ごとに異なる液体を充填できる。同一液体（名称＋単価が同じ室）は1つの液体として扱う。
+  // 室別液体構成は単一SKUの従来処方として保持する。複数SKUはSKU別処方を優先する。
+  const useLiquidComposition = spec.chambers?.length === spec.connectedChambers && skuQuantitiesList.length === 1;
   const liquidGroups = groupChambersByLiquid(chamberFills);
-  const initialCharge = initialChargePerLiquid.times(liquidGroups.length);
   const chamberCount = quantityD.times(spec.connectedChambers);
   const weightedAvgFill = sum(skuQuantitiesList.map((skuQuantity, index) => skuQuantity.times(skuFills[index]))).div(sum(skuQuantitiesList));
-  const effectiveFillPerChamber = spec.chambers?.length === spec.connectedChambers ? avgChamberFill : weightedAvgFill;
-  const liquidCostResults = liquidGroups.map((group) => {
-    // 液体ごと：本体充填（その液体を入れる室の合計）＋初期投入1回＋テスト充填。
+  const effectiveFillPerChamber = useLiquidComposition ? avgChamberFill : weightedAvgFill;
+  const chamberUnitPrices = chamberFills.map((chamber) => D(chamber.bulkUnitPrice));
+  const perLiquidCostResults: LiquidCostResult[] = liquidGroups.map((group) => {
     const baseFill = quantityD.times(sum(group.fills));
     const base = baseFill.times(D(1).plus(params.bulkLossRate));
     const test = D(params.fillTestRuns).times(spec.fillingLanes).times(group.maxFill);
@@ -391,9 +405,32 @@ function calculatePouchCostCore(
       costYen: roundUp1(usage.times(D(group.unitPrice))).toString(),
     };
   });
-  const testFill = sum(liquidCostResults.map((liquid) => D(liquid.testFillMl)));
-  const bulkUsage = sum(liquidCostResults.map((liquid) => D(liquid.usageMl)));
-  const bulkCost = sum(liquidCostResults.map((liquid) => D(liquid.costYen)));
+  const skuBulkUsages: BulkSkuUsage[] = useLiquidComposition ? [] : skuQuantitiesList.map((skuQuantity, index) => {
+    const fill = skuFills[index];
+    const base = skuQuantity.times(spec.connectedChambers).times(fill).times(D(1).plus(params.bulkLossRate));
+    const initial = initialChargePerLiquid;
+    const test = D(params.fillTestRuns).times(spec.fillingLanes).times(fill);
+    const usage = base.plus(initial).plus(test);
+    const unitPrice = chamberUnitPrices.length
+      ? sum(chamberUnitPrices).div(chamberUnitPrices.length)
+      : D(spec.bulkUnitPrice);
+    const name = skuCosts[index]?.name ?? `充填物${index + 1}`;
+    return {
+      skuCode: `SKU-${index + 1}`,
+      name,
+      quantity: skuQuantity.toString(),
+      fillMlPerChamber: fill.toString(),
+      initialChargeMl: initial.toString(),
+      testFillMl: test.toString(),
+      bulkUnitPriceYen: unitPrice.toString(),
+      usageMl: usage.toString(),
+      costYen: roundUp1(usage.times(unitPrice)).toString(),
+    };
+  });
+  const bulkCostResults: Array<LiquidCostResult | BulkSkuUsage> = useLiquidComposition ? perLiquidCostResults : skuBulkUsages;
+  const testFill = sum(bulkCostResults.map((liquid) => D(liquid.testFillMl)));
+  const bulkUsage = sum(bulkCostResults.map((liquid) => D(liquid.usageMl)));
+  const bulkCost = sum(bulkCostResults.map((liquid) => D(liquid.costYen)));
   const bulkPerPiece = roundUp1(bulkCost.div(quantityD));
 
   const lanesPerCycle = Math.max(1, Math.floor(spec.fillingLanes / spec.connectedChambers));
@@ -430,7 +467,7 @@ function calculatePouchCostCore(
     D(chamber.fillMl).times(D(1).plus(params.bulkLossRate)).times(D(chamber.bulkUnitPrice))
   )));
   // 初期投入・テスト充填も液体ごとの単価で評価する。
-  const lotBulkCost = sum(liquidCostResults.map((liquid) => (
+  const lotBulkCost = sum(bulkCostResults.map((liquid) => (
     D(liquid.initialChargeMl).plus(D(liquid.testFillMl)).times(D(liquid.bulkUnitPriceYen))
   )));
   const singleConnectedBulkCost = perPouchBulkVariable
@@ -508,8 +545,15 @@ function calculatePouchCostCore(
     singleConnectedFillingCostPerPiece: singleConnectedFillingCostPerPiece.toString(),
     singleConnectedProcessingCostPerPiece: singleConnectedProcessingCostPerPiece.toString(),
     connectedFillingSurchargeRate,
-    liquidCount: liquidGroups.length,
-    liquids: liquidCostResults,
+    liquidCount: bulkCostResults.length,
+    liquids: bulkCostResults.map((liquid) => ({
+      liquidName: "skuCode" in liquid ? liquid.name : liquid.liquidName,
+      bulkUnitPriceYen: liquid.bulkUnitPriceYen,
+      usageMl: liquid.usageMl,
+      testFillMl: liquid.testFillMl,
+      initialChargeMl: liquid.initialChargeMl,
+      costYen: liquid.costYen,
+    })),
     chambers: chamberFills.map((chamber, index) => ({
       position: index + 1,
       liquidName: chamber.liquidName,
@@ -517,9 +561,10 @@ function calculatePouchCostCore(
       bulkUnitPriceYen: chamber.bulkUnitPrice,
     })),
     bulkLossRate: params.bulkLossRate,
-    initialChargeMl: initialCharge.toString(),
+    initialChargeMl: (useLiquidComposition ? initialChargePerLiquid.times(liquidGroups.length) : initialChargePerLiquid.times(skuBulkUsages.length)).toString(),
     testFillMl: testFill.toString(),
     bulkUsageMl: bulkUsage.toString(),
+    bulkUsageBySku: skuBulkUsages,
     bulkCost: bulkCost.toString(),
     bulkCostPerPiece: bulkPerPiece.toString(),
     materialCostPerPiece: D(filmWithSellerProfit.filmCostPerPiece).plus(bulkPerPiece).toString(),

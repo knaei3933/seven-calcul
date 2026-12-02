@@ -77,6 +77,7 @@ export type CalculationChecklistSnapshot = {
   bulkUnitPrice: string;
   bulkLossRate: string;
   bulkUsageMl: string;
+  bulkUsageBySku?: CostResult["bulkUsageBySku"];
   bulkCost: string;
   bulkInitialChargeMl?: string;
   bulkTestFillMl?: string;
@@ -222,6 +223,7 @@ export function buildCalculationChecklistSnapshot(
       : context.bulkUnitPrice ?? "0",
     bulkLossRate: context.parameters?.bulkLossRate ?? result.bulkLossRate,
     bulkUsageMl: result.bulkUsageMl,
+    bulkUsageBySku: result.bulkUsageBySku,
     bulkCost: result.bulkCost,
     bulkInitialChargeMl: result.initialChargeMl,
     bulkTestFillMl: result.testFillMl,

@@ -2239,15 +2239,23 @@ export default function PrintableQuotationPage({
               </div>
               <div><dt>数量</dt><dd><EditableText value={numberDisplay(form.quantity)} label="見積数量" className="money" onCommit={commitQuantity} /> 枚</dd></div>
               <div><dt>充填仕様</dt><dd>{calculationChecklistSnapshot
-                ? (calculationChecklistSnapshot.chambers && calculationChecklistSnapshot.chambers.length > 1
-                  ? `${calculationChecklistSnapshot.chambers.map((chamber) => `${chamber.position}室:${chamber.liquidName} ${formatNumber(chamber.fillMl)}ml`).join("／")} ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`
-                  : `${formatNumber(calculationChecklistSnapshot.fillMlPerChamber)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`)
+                ? (calculationChecklistSnapshot.skus && calculationChecklistSnapshot.skus.length > 1
+                  ? calculationChecklistSnapshot.skus.map((sku, index) => {
+                    const displayName = form.skuNames[index]?.trim() || sku.name;
+                    const fill = calculationChecklistSnapshot.bulkUsageBySku?.[index]?.fillMlPerChamber ?? sku.fillMlPerChamber;
+                    return `${displayName} ${formatNumber(fill)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(D(fill).times(calculationChecklistSnapshot.connectedChambers).toString())}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`;
+                  }).join("／")
+                  : calculationChecklistSnapshot.chambers && calculationChecklistSnapshot.chambers.length > 1
+                    ? `${calculationChecklistSnapshot.chambers.map((chamber) => `${chamber.position}室:${chamber.liquidName} ${formatNumber(chamber.fillMl)}ml`).join("／")} ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`
+                    : `${formatNumber(calculationChecklistSnapshot.fillMlPerChamber)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`)
                 : "-"}</dd></div>
               {D(calculationChecklistSnapshot?.bulkUsageMl ?? "0").gt(0) ? (
                 <div>
                   <dt>バルク量</dt>
                   <dd data-testid="bulk-supply-amount">
-                    {formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")}g（貴社ご支給ください）
+                    {calculationChecklistSnapshot?.skus && calculationChecklistSnapshot.skus.length > 1 && calculationChecklistSnapshot.bulkUsageBySku?.length
+                      ? `${calculationChecklistSnapshot.bulkUsageBySku.map((usage, index) => `${form.skuNames[index]?.trim() || calculationChecklistSnapshot.skus![index]?.name || usage.name} ${formatNumber(usage.usageMl)}g`).join("／")} ／ 合計 ${formatNumber(calculationChecklistSnapshot.bulkUsageMl)}g（貴社ご支給ください）`
+                      : `${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")}g（貴社ご支給ください）`}
                   </dd>
                 </div>
               ) : null}

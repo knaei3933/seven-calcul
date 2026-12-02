@@ -28,17 +28,21 @@ const ALLOWED_FIT_SCALE_RANGE = { min: 0.65, max: 1 } as const;
 const A4_HEIGHT_PX = 1123;
 
 async function inlineTrustedNotoFont(html: string, trustedOrigin: string): Promise<string> {
-  const match = html.match(/url\(("|')?(https?:\/\/[^)"']+\/media\/Noto(?:Sans|Serif)JP[^)"']+\.ttf)\1\)/i);
-  if (!match?.[2]) return html;
-  const fontUrl = new URL(match[2]);
-  if (fontUrl.origin !== trustedOrigin || !/^\/media\/Noto(?:Sans|Serif)JP[^/]*\.ttf$/i.test(fontUrl.pathname)) return html;
-  const response = await fetch(fontUrl);
-  if (!response.ok) return html;
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength === 0 || bytes.byteLength > 20 * 1024 * 1024) return html;
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return html.replace(match[2], `data:font/ttf;base64,${btoa(binary)}`);
+  const pattern = /url\(("|')?(https?:\/\/[^)"']+\/media\/NotoSansJP[^)"']+\.ttf)\1\)/gi;
+  const urls = [...new Set(Array.from(html.matchAll(pattern), (match) => match[2]))];
+  let embedded = html;
+  for (const value of urls) {
+    const fontUrl = new URL(value);
+    if (fontUrl.origin !== trustedOrigin || !/^\/media\/NotoSansJP[^/]*\.ttf$/i.test(fontUrl.pathname)) continue;
+    const response = await fetch(fontUrl);
+    if (!response.ok) continue;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024) continue;
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    embedded = embedded.replace(value, `data:font/ttf;base64,${btoa(binary)}`);
+  }
+  return embedded;
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -117,7 +121,7 @@ export async function POST(request: Request): Promise<Response> {
         min-height: 0 !important;
       }
       body { font-family: "notoSansJP", "Noto Sans JP", sans-serif !important; }
-      .a4-sheet { font-family: "notoSerifJP", "Noto Serif JP", serif !important; }
+      .a4-sheet { font-family: "notoSansJP", "Noto Sans JP", sans-serif !important; font-variant-numeric: tabular-nums !important; }
       @media print {
         .price-highlight { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
       }

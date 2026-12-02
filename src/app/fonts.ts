@@ -1,20 +1,13 @@
 import localFont from "next/font/local";
 
 export const notoSansJP = localFont({
-  src: "../fonts/NotoSansJP-Variable.ttf",
-  weight: "100 900",
+  src: [
+    { path: "../fonts/NotoSansJP-Quotation-Regular.ttf", weight: "400", style: "normal" },
+    { path: "../fonts/NotoSansJP-Quotation-Bold.ttf", weight: "700", style: "normal" },
+  ],
   style: "normal",
   display: "swap",
   variable: "--font-noto-sans-jp",
-  preload: true,
-});
-
-export const notoSerifJP = localFont({
-  src: "../fonts/NotoSerifJP-Variable.ttf",
-  weight: "200 900",
-  style: "normal",
-  display: "swap",
-  variable: "--font-noto-serif-jp",
   preload: true,
 });
 

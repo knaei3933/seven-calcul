@@ -29,11 +29,8 @@ export function serializeQuotationPreviewToHtmlDocument(
   // @font-faceとして取れない。実際に読み込んだフォントURLから明示的に再登録する。
   const fontFaces = performance.getEntriesByType("resource")
     .map((entry) => entry.name)
-    .filter((url) => /Noto(?:Sans|Serif)JP[^"')]+\.ttf$/i.test(url))
-    .map((url) => {
-      const family = /NotoSerifJP/i.test(url) ? "notoSerifJP" : "notoSansJP";
-      return `@font-face { font-family: "${family}"; src: url("${url}") format("truetype"); }`;
-    })
+    .filter((url) => /NotoSansJP[^"')]+\.ttf$/i.test(url))
+    .map((url) => `@font-face { font-family: "notoSansJP"; font-weight: ${/Bold/i.test(url) ? 700 : 400}; src: url("${url}") format("truetype"); }`)
     .join("\n");
   css = `${fontFaces}\n${css}`;
 
