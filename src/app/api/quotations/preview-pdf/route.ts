@@ -1,3 +1,6 @@
+import path from "node:path";
+import { copyFile, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/api-auth";
 import type { Browser } from "playwright-core";
@@ -6,61 +9,145 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
+type PreviewPdfRequest = {
+  html?: unknown;
+  fitScale?: unknown;
+};
+
+class PreviewConfigurationError extends Error {}
+
+const ALLOWED_FIT_SCALE_RANGE = { min: 0.65, max: 1 } as const;
+const A4_HEIGHT_PX = 1123;
+const MAX_REQUEST_BYTES = 5_000_000;
+const OVERFLOW_MESSAGE = "見積書の内容がA4 1ページに収まりません。SKU数・品名・説明文・備考を短くしてください。";
+const PREVIEW_PAGE_TIMEOUT_MS = 10_000;
+const PREVIEW_OPERATION_TIMEOUT_MS = 5_000;
+const PREVIEW_TOTAL_TIMEOUT_MS = 25_000;
+const activePreviewSlots = new Map<number, number>();
+
+function normalizeConfiguredOrigin(value: string | undefined): string | null {
+  if (!value?.trim()) return null;
+  const candidate = value.includes("://") ? value : `https://${value}`;
+  try {
+    const url = new URL(candidate);
+    if (!/^https?:$/i.test(url.protocol) || url.pathname !== "/" || url.search || url.hash) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function configuredPreviewOrigins(): string[] {
+  const configured = [
+    process.env.PUBLIC_ORIGIN,
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    process.env.VERCEL_URL,
+  ]
+    .map(normalizeConfiguredOrigin)
+    .filter((origin): origin is string => Boolean(origin));
+  const unique = [...new Set(configured)];
+  if (unique.length > 0) return unique;
+  if (process.env.VERCEL === "1") return ["https://seven-calcul.vercel.app"];
+  // 開発環境のみPORTから固定値を作る。リクエストヘッダーは基準に使わない。
+  if (process.env.NODE_ENV !== "production") {
+    const port = process.env.PORT ?? "3000";
+    return [`http://127.0.0.1:${port}`];
+  }
+  return [];
+}
+
+let previewFontsPromise: Promise<void> | null = null;
+
+async function installPreviewFonts(): Promise<void> {
+  const fontDirectory = path.join(process.cwd(), "src", "fonts");
+  const targetDirectory = path.join(tmpdir(), "fonts", "fonts", "NotoSansJP");
+  await mkdir(targetDirectory, { recursive: true });
+  const copies = [
+    ["NotoSansJP-Quotation-Regular.ttf", "NotoSansJP-Regular.ttf"],
+    ["NotoSansJP-Quotation-Bold.ttf", "NotoSansJP-Bold.ttf"],
+  ] as const;
+  for (const [sourceName, targetName] of copies) {
+    try {
+      await copyFile(path.join(fontDirectory, sourceName), path.join(targetDirectory, targetName));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") throw error;
+    }
+  }
+}
+
+function installPreviewFontsOnce(): Promise<void> {
+  previewFontsPromise ??= installPreviewFonts();
+  return previewFontsPromise.catch((error: unknown) => {
+    // 一時的な失敗でも壊れたキャッシュを以降の要求に使わせない。
+    previewFontsPromise = null;
+    throw error;
+  });
+}
+
+function withTimeout<T>(operation: Promise<T>, label: string, timeoutMs: number, deadline: number): Promise<T> {
+  const remaining = deadline - Date.now();
+  const budget = Math.min(timeoutMs, remaining);
+  if (budget <= 0) return Promise.reject(new Error(`${label} timed out`));
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    operation,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out`)), budget);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function getBrowser(): Promise<Browser> {
   const [{ chromium }, serverlessChromium] = await Promise.all([
     import("playwright-core"),
     import("@sparticuz/chromium"),
   ]);
   const executablePath = await serverlessChromium.default.executablePath();
+  // executablePathが@sparticuzのfontconfig一式を/tmp/fontsへ展開した後に追加する。
+  await installPreviewFontsOnce();
   return chromium.launch({
     args: serverlessChromium.default.args,
     executablePath,
     headless: true,
+    timeout: PREVIEW_PAGE_TIMEOUT_MS,
   });
 }
 
-type PreviewPdfRequest = {
-  html?: unknown;
-  fitScale?: unknown;
-};
+async function acquirePreviewSlot(userId: number): Promise<void> {
+  const active = activePreviewSlots.get(userId) ?? 0;
+  if (active >= 1) throw new PreviewConfigurationError("PDF作成中です。完了してから再度実行してください。");
+  activePreviewSlots.set(userId, active + 1);
+}
 
-const ALLOWED_FIT_SCALE_RANGE = { min: 0.65, max: 1 } as const;
-const A4_HEIGHT_PX = 1123;
-
-async function inlineTrustedNotoFont(html: string, trustedOrigin: string): Promise<string> {
-  const pattern = /url\(("|')?(https?:\/\/[^)"']+\/media\/NotoSansJP[^)"']+\.ttf)\1\)/gi;
-  const urls = [...new Set(Array.from(html.matchAll(pattern), (match) => match[2]))];
-  let embedded = html;
-  for (const value of urls) {
-    const fontUrl = new URL(value);
-    if (fontUrl.origin !== trustedOrigin || !/^\/media\/NotoSansJP[^/]*\.ttf$/i.test(fontUrl.pathname)) continue;
-    const response = await fetch(fontUrl);
-    if (!response.ok) continue;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength === 0 || bytes.byteLength > 10 * 1024 * 1024) continue;
-    let binary = "";
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    embedded = embedded.replace(value, `data:font/ttf;base64,${btoa(binary)}`);
-  }
-  return embedded;
+function releasePreviewSlot(userId: number): void {
+  const active = activePreviewSlots.get(userId) ?? 0;
+  if (active <= 1) activePreviewSlots.delete(userId);
+  else activePreviewSlots.set(userId, active - 1);
 }
 
 export async function POST(request: Request): Promise<Response> {
   const user = await getSessionUser(request);
   if (!user) return NextResponse.json({ error: "authentication_required" }, { status: 401 });
 
+  const origins = configuredPreviewOrigins();
+  if (origins.length === 0) {
+    return NextResponse.json({
+      error: "preview_origin_not_configured",
+      message: "PDF生成用の公開オリジン設定がありません。",
+    }, { status: 500 });
+  }
+
   const declaredOrigin = request.headers.get("origin");
-  if (!declaredOrigin) return NextResponse.json({ error: "invalid_preview_origin" }, { status: 400 });
-  let trustedOrigin: string;
-  try {
-    const declared = new URL(declaredOrigin);
-    const host = request.headers.get("host");
-    if (host && declared.host !== host) {
-      return NextResponse.json({ error: "invalid_preview_origin" }, { status: 400 });
-    }
-    trustedOrigin = declared.origin;
-  } catch {
-    return NextResponse.json({ error: "invalid_preview_origin" }, { status: 400 });
+  const declaredMatches = Boolean(declaredOrigin && origins.includes(declaredOrigin));
+  if (!declaredMatches) return NextResponse.json({ error: "invalid_preview_origin" }, { status: 400 });
+
+  const contentLength = Number(request.headers.get("content-length"));
+  if (!Number.isInteger(contentLength) || contentLength < 0 || contentLength > MAX_REQUEST_BYTES) {
+    return NextResponse.json({
+      error: "invalid_preview_size",
+      message: `見積書HTMLが大きすぎます（上限${Math.floor(MAX_REQUEST_BYTES / 1024 / 1024)}MB）。`,
+    }, { status: 413 });
   }
 
   let html = "";
@@ -74,11 +161,14 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return NextResponse.json({ error: "invalid_preview_html" }, { status: 400 });
   }
-  if (html.length === 0 || html.length > 5_000_000) {
-    return NextResponse.json({ error: "invalid_preview_html" }, { status: 400 });
+  if (html.length === 0 || html.length > MAX_REQUEST_BYTES) {
+    return NextResponse.json({
+      error: "invalid_preview_size",
+      message: `見積書HTMLが大きすぎます（上限${Math.floor(MAX_REQUEST_BYTES / 1024 / 1024)}MB）。`,
+    }, { status: 413 });
   }
   if (requestedScale < ALLOWED_FIT_SCALE_RANGE.min || requestedScale > ALLOWED_FIT_SCALE_RANGE.max) {
-    return NextResponse.json({ error: "invalid_preview_scale" }, { status: 400 });
+    return NextResponse.json({ error: "quotation_pdf_overflow", message: OVERFLOW_MESSAGE }, { status: 422 });
   }
   const documentHead = html.slice(0, 2_000);
   const executablePattern = /<\s*(?:script|iframe|frame|object|embed|link|base)\b|javascript:/i;
@@ -86,31 +176,31 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ error: "invalid_preview_html" }, { status: 400 });
   }
 
-  // クライアント直列化は完全文書として CSP を先頭に置く。ここでwrapperに埋め直すと
-  // ChromiumのHTML parserがhead/styleを壊し、Next Fontが適用されないため直接渡す。
-  const safeHtml = html;
-  const embeddedHtml = await inlineTrustedNotoFont(safeHtml, trustedOrigin);
+  await acquirePreviewSlot(user.id);
   let browser: Browser | null = null;
   let page = null;
+  const deadline = Date.now() + PREVIEW_TOTAL_TIMEOUT_MS;
   try {
     browser = await getBrowser();
-    // 794pxのviewportだとmax-width:900pxのモバイル2列CSSが有効化されるため、
-    // A4用紙へ出力する前のレイアウト判定はデスクトップ幅で行う。
-    page = await browser.newPage({ viewport: { width: 1_100, height: A4_HEIGHT_PX } });
-    // ユーザー入力を含む HTML を描くため、同一オリジンの静的なフォント/画像素材以外は読み込まない。
-    await page.route("**/*", (route) => {
-      const url = new URL(route.request().url());
-      const allowedAsset = /^\/_next\/static\//.test(url.pathname) || /\.(?:png|jpe?g|webp|svg|woff2?)$/i.test(url.pathname);
-      if (url.origin === trustedOrigin && route.request().method() === "GET" && allowedAsset) {
-        return void route.fetch().then((response) => route.fulfill({ response })).catch(() => route.abort());
-      }
-      return void route.abort();
+    // ユーザーHTMLではJavaScriptを実行させない。描画に必要なレイアウト操作はCDP経由で行う。
+    page = await browser.newPage({
+      viewport: { width: 1_100, height: A4_HEIGHT_PX },
+      javaScriptEnabled: false,
     });
-    await page.setContent(embeddedHtml, { waitUntil: "load", timeout: 10_000 });
-    await page.emulateMedia({ media: "print" });
+    await page.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const sameOrigin = origins.includes(url.origin) && /^https?:$/i.test(url.protocol);
+      const allowedAsset = /^\/_next\/static\//.test(url.pathname)
+        || /\.(?:png|jpe?g|webp|svg|ttf|woff2?)$/i.test(url.pathname);
+      if (sameOrigin && request.method() === "GET" && allowedAsset) return void route.continue();
+      return void route.abort("blockedbyclient");
+    });
+    await withTimeout(page.emulateMedia({ media: "print" }), "emulateMedia", PREVIEW_OPERATION_TIMEOUT_MS, deadline);
     // headless Chromium 152ではzoomのレイアウト再計算が安定しないため、
     // PDFでも同一原点のtransformで縮小し、幅/高さを補正してA4内に配置する。
-    await page.addStyleTag({ content: `
+    // javaScriptEnabled:falseではaddStyleTagがCDP評価で滞るため、HTMLへ直接埋めこむ。
+    const printOverrideCss = `
       .quote-a4-fit {
         zoom: 1 !important;
         overflow: visible !important;
@@ -120,45 +210,68 @@ export async function POST(request: Request): Promise<Response> {
         height: auto !important;
         min-height: 0 !important;
       }
-      body { font-family: "notoSansJP", "Noto Sans JP", sans-serif !important; }
-      .a4-sheet { font-family: "notoSansJP", "Noto Sans JP", sans-serif !important; font-variant-numeric: tabular-nums !important; }
+      body { font-family: "Noto Sans JP", "NotoSansJP", sans-serif !important; }
+      .a4-sheet { font-family: "Noto Sans JP", "NotoSansJP", sans-serif !important; font-variant-numeric: tabular-nums !important; }
       @media print {
         .price-highlight { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
       }
-    ` });
-    await page.evaluate(() => document.fonts.ready);
-
+    `;
+    if (!html.includes("</head>")) {
+      throw new PreviewConfigurationError("見積書HTMLにhead要素がありません。");
+    }
+    const renderedHtml = html.replace("</head>", `<style>${printOverrideCss}</style></head>`);
+    await withTimeout(
+      page.setContent(renderedHtml, { waitUntil: "load", timeout: PREVIEW_PAGE_TIMEOUT_MS }),
+      "setContent",
+      PREVIEW_PAGE_TIMEOUT_MS,
+      deadline,
+    );
     let fitScale = requestedScale;
+    let overflow = { ratio: Number.POSITIVE_INFINITY, measured: 0, hasSheet: false, hasFit: false };
     for (let attempt = 0; attempt < 8; attempt += 1) {
-      await page.evaluate((scale) => {
+      await withTimeout(page.evaluate((scale) => {
         document.querySelector<HTMLElement>(".quote-a4-fit")
           ?.style.setProperty("--quote-a4-fit-scale", String(scale));
-      }, fitScale);
-      const overflowRatio = await page.evaluate((budget) => {
+      }, fitScale), "set fit scale", PREVIEW_OPERATION_TIMEOUT_MS, deadline);
+      overflow = await withTimeout(page.evaluate((budget) => {
         const fit = document.querySelector<HTMLElement>(".quote-a4-fit");
         const sheet = document.querySelector<HTMLElement>(".a4-sheet");
         const measured = fit?.getBoundingClientRect().height ?? 0;
         const sheetHeight = sheet?.getBoundingClientRect().height ?? 0;
-        return Math.max(measured / budget, sheetHeight / (budget + 4));
-      }, A4_HEIGHT_PX);
-      if (overflowRatio <= 1) break;
-      const nextScale = fitScale * (1 / Math.min(overflowRatio, 1.12)) * 0.985;
-      if (nextScale < ALLOWED_FIT_SCALE_RANGE.min) {
-        return NextResponse.json({
-          error: "quotation_pdf_overflow",
-          message: "見積書の内容がA4 1ページに収まりません。SKU数や説明文を見直してください。",
-        }, { status: 422 });
-      }
+        return {
+          ratio: Math.max(measured / budget, sheetHeight / (budget + 4)),
+          measured,
+          hasSheet: Boolean(sheet),
+          hasFit: Boolean(fit),
+        };
+      }, A4_HEIGHT_PX), "measure A4 fit", PREVIEW_OPERATION_TIMEOUT_MS, deadline);
+      if (overflow.ratio <= 1) break;
+      const nextScale = fitScale * (1 / Math.min(overflow.ratio, 1.12)) * 0.985;
+      if (nextScale < ALLOWED_FIT_SCALE_RANGE.min) break;
       fitScale = nextScale;
     }
+    if (!overflow.hasSheet || !overflow.hasFit || overflow.ratio > 1) {
+      return NextResponse.json({
+        error: "quotation_pdf_overflow",
+        message: `${OVERFLOW_MESSAGE}（内容高さ ${Math.ceil(overflow.measured)}px / A4 ${A4_HEIGHT_PX}px）`,
+      }, { status: 422 });
+    }
 
-    const pdfBytes = await page.pdf({
+    const pdfBytes = await withTimeout(page.pdf({
       width: "210mm",
       height: "297mm",
       printBackground: true,
       preferCSSPageSize: false,
       margin: { top: "0", right: "0", bottom: "0", left: "0" },
-    });
+    }), "page.pdf", PREVIEW_PAGE_TIMEOUT_MS, deadline);
+    const { PDFDocument } = await import("pdf-lib");
+    const pdf = await PDFDocument.load(pdfBytes, { ignoreEncryption: true });
+    if (pdf.getPageCount() !== 1) {
+      return NextResponse.json({
+        error: "quotation_pdf_overflow",
+        message: `${OVERFLOW_MESSAGE}（PDF ${pdf.getPageCount()}ページ）`,
+      }, { status: 422 });
+    }
     return new Response(Buffer.from(pdfBytes), {
       status: 200,
       headers: {
@@ -171,7 +284,26 @@ export async function POST(request: Request): Promise<Response> {
     console.error("[preview-pdf] generation failed", error);
     return NextResponse.json({ error: "preview_pdf_failed" }, { status: 500 });
   } finally {
+    releasePreviewSlot(user.id);
     await page?.close().catch(() => {});
-    await browser?.close().catch(() => {});
+    if (browser) {
+      try {
+        await Promise.race([
+          browser.close(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("browser.close timed out")), 3_000)),
+        ]);
+      } catch {
+        // closeが失敗してもserverless環境に残らないようにプロセスを強制終了する。
+        try {
+          const launchedBrowser = browser as Browser & {
+            process?: () => { kill: (signal: string) => void } | null;
+          };
+          const childProcess = launchedBrowser.process?.();
+          childProcess?.kill("SIGKILL");
+        } catch {
+          // 既に終了している場合は不要。
+        }
+      }
+    }
   }
 }

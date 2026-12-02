@@ -57,6 +57,10 @@ export interface PouchSpec {
   skuNames?: string[];
   skuFillMlPerChamber?: DecimalValue[];
   skuColorCounts?: DecimalValue[];
+  /** SKU別のバルク単価（液体IDが無い単一室構成の同一性判断と計算に使用）。 */
+  skuBulkUnitPrices?: DecimalValue[];
+  /** SKU別の室構成。未指定時はchambers（全SKU共通）を使用。 */
+  skuChambers?: ChamberFill[][];
   setupCost?: DecimalValue;
   setupQuantity?: DecimalValue;
 }

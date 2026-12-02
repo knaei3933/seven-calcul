@@ -339,12 +339,12 @@ describe("digital film", () => {
   });
 
   it("requires parallel SKU count so film length is multiplied by the count", () => {
-    const result = calculatePouchCost({ spec: { ...baseSpec, skuCount: 2 }, quantity: "10000", printingMethod: "digital" });
-    expect(Number(result.film.requiredLengthM)).toBeCloseTo(1677.7777777777778, 10);
+    const result = calculatePouchCost({ spec: { ...baseSpec, skuCount: 2, skuQuantities: ["5000", "5000"] }, quantity: "10000", printingMethod: "digital" });
+    expect(Number(result.film.requiredLengthM)).toBeCloseTo(838.8888888888889, 10);
     expect(result.film.skuCosts).toHaveLength(2);
-    expect(result.film.orderLengthM).toBe("1800");
+    expect(result.film.orderLengthM).toBe("1000");
     expect(result.film.orderAdjustment).toBe("none");
-    expect(result.film.shippingTrips).toBe("4");
+    expect(result.film.shippingTrips).toBe("2");
   });
 
   it("calculates bulk usage for each SKU without averaging different fills", () => {
@@ -355,15 +355,76 @@ describe("digital film", () => {
         skuQuantities: ["4000", "6000"],
         skuNames: ["SKU-A", "SKU-B"],
         skuFillMlPerChamber: ["20", "30"],
+        skuBulkUnitPrices: ["0.37", "0.37"],
       },
       quantity: "10000",
       printingMethod: "digital",
     });
 
     expect(result.bulkUsageBySku.map((usage) => usage.name)).toEqual(["SKU-A", "SKU-B"]);
-    expect(result.bulkUsageBySku.map((usage) => usage.usageMl)).toEqual(["218000", "458000"]);
-    expect(result.bulkUsageMl).toBe("676000");
-    expect(result.bulkCost).toBe("250120");
+    expect(result.bulkUsageBySku.map((usage) => usage.usageMl)).toEqual(["238000", "396000"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.initialChargeMl)).toEqual(["2000", "0"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.testFillMl)).toEqual(["60000", "0"]);
+    expect(result.bulkUsageMl).toBe("634000");
+    expect(result.bulkCost).toBe("234580");
+  });
+
+  it("requires SKU quantities when more than one SKU is calculated", () => {
+    expect(() => calculatePouchCost({
+      spec: { ...baseSpec, skuCount: 2 },
+      quantity: "10000",
+      printingMethod: "digital",
+    })).toThrow("missing_sku_quantities");
+  });
+
+  it("uses chamber volume weighting when multiple SKUs share chamber liquids", () => {
+    const result = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        connectedChambers: 2,
+        fillMlPerChamber: "30",
+        bulkUnitPrice: "0.37",
+        chambers: [
+          { liquidName: "エッセンスA", fillMl: "10", bulkUnitPrice: "1.0" },
+          { liquidName: "エッセンスB", fillMl: "30", bulkUnitPrice: "0.1" },
+        ],
+        skuCount: 2,
+        skuQuantities: ["5000", "5000"],
+        skuNames: ["SKU-A", "SKU-B"],
+        skuFillMlPerChamber: ["30", "30"],
+        skuColorCounts: ["1", "1"],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+
+    expect(result.bulkUsageBySku.map((usage) => usage.usageMl)).toEqual(["392000", "330000"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.bulkUnitPriceYen)).toEqual(["0.325", "0.325"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.initialChargeMl)).toEqual(["2000", "0"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.testFillMl)).toEqual(["60000", "0"]);
+    expect(result.bulkUsageMl).toBe("722000");
+    expect(result.bulkCost).toBe("234650");
+  });
+
+  it("adds setup overhead separately when SKU bulk liquids differ", () => {
+    const result = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        skuCount: 2,
+        skuQuantities: ["5000", "5000"],
+        skuNames: ["SKU-A", "SKU-B"],
+        skuFillMlPerChamber: ["30", "30"],
+        skuBulkUnitPrices: ["0.37", "0.50"],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+
+    expect(result.bulkUsageBySku.map((usage) => usage.usageMl)).toEqual(["392000", "392000"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.initialChargeMl)).toEqual(["2000", "2000"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.testFillMl)).toEqual(["60000", "60000"]);
+    expect(result.bulkUsageMl).toBe("784000");
+    expect(result.bulkCost).toBe("341040");
   });
 
   it("divides film capacity by connected chambers for sellable pouches", () => {
@@ -447,16 +508,17 @@ describe("multi-SKU film aggregation", () => {
           sizeKey: "round-50x60",
           connectedChambers: 1,
           skuCount: 2,
+          skuQuantities: ["5000", "5000"],
       },
       quantity: "10000",
       printingMethod: "digital",
       parameters: { sellerProfitRate: "0" },
     });
 
-    expect(Number(result.film.requiredLengthM)).toBeCloseTo(366.6666666666667, 10);
-    expect(Number(result.film.skuCosts[0].requiredLengthM)).toBeCloseTo(183.3333333333333, 10);
-    expect(Number(result.film.skuCosts[1].requiredLengthM)).toBeCloseTo(183.3333333333333, 10);
-    expect(Number(result.film.requiredLengthM)).toBeCloseTo(366.6666666666667, 10);
+    expect(Number(result.film.requiredLengthM)).toBeCloseTo(183.3333333333333, 10);
+    expect(Number(result.film.skuCosts[0].requiredLengthM)).toBeCloseTo(91.6666666666667, 10);
+    expect(Number(result.film.skuCosts[1].requiredLengthM)).toBeCloseTo(91.6666666666667, 10);
+    expect(Number(result.film.requiredLengthM)).toBeCloseTo(183.3333333333333, 10);
     expect(result.film.orderLengthM).toBe("600");
     expect(result.film.orderAdjustment).toBe("minimum_sku_allocation");
     expect(result.film.domesticShipping).toBe("4000");
@@ -487,7 +549,7 @@ describe("multi-SKU film aggregation", () => {
 
   it("serializes priced film costs for every digital SKU", () => {
     const result = calculatePouchCost({
-      spec: { ...baseSpec, sizeKey: "round-50x60", connectedChambers: 1, skuCount: 2 },
+      spec: { ...baseSpec, sizeKey: "round-50x60", connectedChambers: 1, skuCount: 2, skuQuantities: ["5000", "5000"] },
       quantity: "10000",
       printingMethod: "digital",
       parameters: { sellerProfitRate: "0" },
@@ -523,7 +585,7 @@ describe("multi-SKU film aggregation", () => {
 
   it("aggregates rounded SKU order lengths, losses, and priceable quantities", () => {
     const result = calculatePouchCost({
-      spec: { ...baseSpec, skuCount: 2 },
+      spec: { ...baseSpec, skuCount: 2, skuQuantities: ["500", "500"] },
       quantity: "1000",
       printingMethod: "digital",
     });

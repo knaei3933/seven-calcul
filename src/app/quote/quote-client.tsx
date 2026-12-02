@@ -151,6 +151,9 @@ async function generateQuotationPdfFromPreview(): Promise<Blob> {
   const fitScale = Math.min(Number.parseFloat(
     fit ? getComputedStyle(fit).getPropertyValue("--quote-a4-fit-scale") : "1",
   ) || 1, 1);
+  if (!Number.isFinite(fitScale) || fitScale < 0.65) {
+    throw new QuotationPdfError("見積書の内容がA4 1ページに収まりません。SKU数・品名・説明文・備考を短くしてください。");
+  }
   const htmlDocument = serializeQuotationPreviewToHtmlDocument(preview, fitScale);
   const response = await fetch("/api/quotations/preview-pdf", {
     method: "POST",
