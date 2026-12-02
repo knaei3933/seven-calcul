@@ -72,6 +72,7 @@ export type CalculationChecklistSnapshot = {
   fillingMethod: string;
   fillingLanes: number;
   chambers?: { position: number; liquidName: string; fillMl: string; bulkUnitPriceYen: string }[];
+  chambersBySku?: CostResult["chambersBySku"];
   liquids?: { liquidName: string; bulkUnitPriceYen: string; usageMl: string; testFillMl: string; initialChargeMl: string; costYen: string }[];
   productionLanes?: number;
   bulkUnitPrice: string;
@@ -215,6 +216,7 @@ export function buildCalculationChecklistSnapshot(
     fillingMethod: result.fillingMethod,
     fillingLanes: result.fillingLanes,
     chambers: result.chambers,
+    chambersBySku: result.chambersBySku,
     liquids: result.liquids,
     productionLanes: context.lanes,
     // 실별 액체 구성 사용 시는 사용량 가중평균 단가를 스냅샷에 남겨

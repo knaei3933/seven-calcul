@@ -1275,8 +1275,6 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.price-card-muted::before,
-.price-card-primary::before { background: #c9d4e2; }
 .price-card-total .price-label,
 .price-card-total .price-value,
 .price-card-total .price-unit { color: #1f3a5f; }

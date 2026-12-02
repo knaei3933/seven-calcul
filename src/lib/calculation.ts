@@ -32,6 +32,7 @@ export interface CostResult {
   liquidCount: number;
   liquids: LiquidCostResult[];
   chambers: ChamberCostResult[];
+  chambersBySku?: ChamberCostResult[][];
   bulkLossRate: string;
   initialChargeMl: string;
   testFillMl: string;
@@ -279,10 +280,14 @@ function calculatePouchCostCore(
   if (useSkuBulkUnitPrices && spec.skuBulkUnitPrices!.length !== spec.skuCount) throw validationError("invalid_sku_bulk_unit_prices");
   if (useSkuBulkUnitPrices && spec.skuBulkUnitPrices!.some((value) => D(value).lt(0))) throw validationError("invalid_sku_bulk_unit_prices");
   const useSkuBulkNames = Array.isArray(spec.skuBulkNames);
-  if (useSkuBulkNames && spec.skuBulkNames!.length !== spec.skuCount) throw validationError("invalid_sku_bulk_names");
+  if (useSkuBulkNames && (spec.skuBulkNames!.length !== spec.skuCount
+    || spec.skuBulkNames!.some((value) => typeof value !== "string"))) {
+    throw validationError("invalid_sku_bulk_names");
+  }
   const useSkuBulkRoomNames = Array.isArray(spec.skuBulkRoomNames);
   if (useSkuBulkRoomNames && (spec.skuBulkRoomNames!.length !== spec.skuCount
-    || spec.skuBulkRoomNames!.some((rooms) => rooms.length !== spec.connectedChambers))) {
+    || spec.skuBulkRoomNames!.some((rooms) => !Array.isArray(rooms) || rooms.length !== spec.connectedChambers
+      || rooms.some((value) => typeof value !== "string")))) {
     throw validationError("invalid_sku_bulk_names");
   }
   const useSkuChambers = Array.isArray(spec.skuChambers);
@@ -308,6 +313,20 @@ function calculatePouchCostCore(
         ? quantityD.minus(equalBulkQuantity.times(spec.skuCount - 1))
         : equalBulkQuantity
     ));
+  // 数量を持たない旧データは、SKU別充填量・単価・液名が無かった当時の式で評価する。
+  const legacyBulkCalculation = !useSkuQuantities;
+  const legacyBulkFill = D(spec.fillMlPerChamber);
+  const bulkFillFor = (skuIndex: number): Decimal => (
+    legacyBulkCalculation ? legacyBulkFill : skuFills[skuIndex]
+  );
+  const bulkPriceFor = (skuIndex: number): Decimal => (
+    legacyBulkCalculation ? D(spec.bulkUnitPrice) : D(spec.skuBulkUnitPrices?.[skuIndex] ?? spec.bulkUnitPrice)
+  );
+  const bulkNameFor = (skuIndex: number): string => (
+    legacyBulkCalculation
+      ? spec.skuBulkNames?.[0]?.trim() || "バルク"
+      : spec.skuBulkNames?.[skuIndex]?.trim() || spec.skuBulkNames?.[0]?.trim() || "バルク"
+  );
   const skuRequiredLengths = skuQuantitiesList.map((skuQuantity) => calculateRequiredProductionLength(
     size,
     skuQuantity,
@@ -480,13 +499,11 @@ function calculatePouchCostCore(
       skuIndex,
       roomIndex: null,
       quantity: bulkQuantitiesList[skuIndex],
-      fill: skuFills[skuIndex].times(spec.connectedChambers),
-      roomFill: skuFills[skuIndex],
-      price: D(spec.skuBulkUnitPrices?.[skuIndex] ?? spec.bulkUnitPrice),
+      fill: bulkFillFor(skuIndex).times(spec.connectedChambers),
+      roomFill: bulkFillFor(skuIndex),
+      price: bulkPriceFor(skuIndex),
       // 旧入力には液名が無い。UIの初期値と同じく、先頭SKUの名前（なければ既定名）を使う。
-      liquidName: spec.skuBulkNames?.[skuIndex]?.trim()
-        || spec.skuBulkNames?.[0]?.trim()
-        || "バルク",
+      liquidName: bulkNameFor(skuIndex),
     });
   });
 
@@ -567,7 +584,7 @@ function calculatePouchCostCore(
       skuCode: `SKU-${skuIndex + 1}`,
       name: skuCosts[skuIndex]?.name ?? `充填物${skuIndex + 1}`,
       quantity: bulkQuantitiesList[skuIndex].toString(),
-      fillMlPerChamber: skuFills[skuIndex].toString(),
+      fillMlPerChamber: bulkFillFor(skuIndex).toString(),
       initialChargeMl: sum(liquids.map((usage) => D(usage.initialChargeMl))).toString(),
       testFillMl: sum(liquids.map((usage) => D(usage.testFillMl))).toString(),
       bulkUnitPriceYen: unitPrice,
@@ -581,6 +598,35 @@ function calculatePouchCostCore(
   const bulkUsage = sum(aggregatedLiquids.map((liquid) => D(liquid.usageMl)));
   const bulkCost = sum(aggregatedLiquids.map((liquid) => D(liquid.costYen)));
   const bulkPerPiece = roundUp1(bulkCost.div(quantityD));
+
+  const chambersBySku: ChamberCostResult[][] = skuQuantitiesList.map((_quantity, skuIndex) => {
+    const skuChambers = spec.skuChambers?.[skuIndex];
+    const resolveRoomName = (roomIndex: number, fallback: string): string => (
+      spec.skuBulkRoomNames?.[skuIndex]?.[roomIndex]?.trim() || fallback
+    );
+    if (skuChambers?.length) {
+      return skuChambers.map((chamber, index) => ({
+        position: index + 1,
+        liquidName: resolveRoomName(index, chamber.liquidName?.trim() || `室${index + 1}`),
+        fillMl: chamber.fillMl,
+        bulkUnitPriceYen: D(chamber.bulkUnitPrice ?? spec.bulkUnitPrice).toString(),
+      }));
+    }
+    if (spec.chambers?.length === spec.connectedChambers) {
+      return chamberFills.map((chamber, index) => ({
+        position: index + 1,
+        liquidName: resolveRoomName(index, chamber.liquidName),
+        fillMl: chamber.fillMl,
+        bulkUnitPriceYen: chamber.bulkUnitPrice,
+      }));
+    }
+    return Array.from({ length: spec.connectedChambers }, (_value, index) => ({
+      position: index + 1,
+      liquidName: bulkNameFor(skuIndex),
+      fillMl: bulkFillFor(skuIndex).toString(),
+      bulkUnitPriceYen: bulkPriceFor(skuIndex).toString(),
+    }));
+  });
 
   const lanesPerCycle = Math.max(1, Math.floor(spec.fillingLanes / spec.connectedChambers));
   // 1回のサイクルで作れる製品数は 1連=4個／2連=2個／3連=1個／4連=1個。
@@ -696,22 +742,8 @@ function calculatePouchCostCore(
     connectedFillingSurchargeRate,
     liquidCount,
     liquids: aggregatedLiquids,
-    chambers: (useSkuChambers && spec.skuCount === 1
-      ? spec.skuChambers![0]!.map((chamber, index) => ({
-        position: index + 1,
-        liquidName: spec.skuBulkRoomNames?.[0]?.[index]?.trim()
-          || chamber.liquidName?.trim()
-          || `室${index + 1}`,
-        fillMl: chamber.fillMl,
-        bulkUnitPriceYen: D(chamber.bulkUnitPrice ?? spec.bulkUnitPrice).toString(),
-      }))
-      : chamberFills.map((chamber, index) => ({
-        position: index + 1,
-        liquidName: chamber.liquidName,
-        fillMl: chamber.fillMl,
-        bulkUnitPriceYen: chamber.bulkUnitPrice,
-      }))
-    ),
+    chambers: chambersBySku[0] ?? [],
+    chambersBySku,
     bulkLossRate: params.bulkLossRate,
     initialChargeMl: initialChargePerLiquid.times(liquidCount).toString(),
     testFillMl: testFill.toString(),

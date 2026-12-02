@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { D, Decimal, parseDecimal } from "@/lib/decimal";
+import { D, Decimal, parseDecimal, sum } from "@/lib/decimal";
 import { formatCurrency, formatNumber } from "@/lib/serialization";
 import {
   QUOTATION_DRAFT_KEY,
@@ -2245,6 +2245,11 @@ export default function PrintableQuotationPage({
                 ? (calculationChecklistSnapshot.skus && calculationChecklistSnapshot.skus.length > 1
                   ? calculationChecklistSnapshot.skus.map((sku, index) => {
                     const displayName = form.skuNames[index]?.trim() || sku.name;
+                    const skuChambers = calculationChecklistSnapshot.chambersBySku?.[index];
+                    if (skuChambers?.length) {
+                      const totalFill = sum(skuChambers.map((chamber) => D(chamber.fillMl))).toString();
+                      return `${displayName} ${skuChambers.map((chamber) => `${chamber.position}室:${chamber.liquidName} ${formatNumber(chamber.fillMl)}ml`).join("／")} ＝ ${formatNumber(totalFill)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`;
+                    }
                     const fill = calculationChecklistSnapshot.bulkUsageBySku?.[index]?.fillMlPerChamber ?? sku.fillMlPerChamber;
                     return `${displayName} ${formatNumber(fill)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(D(fill).times(calculationChecklistSnapshot.connectedChambers).toString())}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`;
                   }).join("／")

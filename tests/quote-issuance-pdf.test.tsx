@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { Blob as NodeBlob } from "node:buffer";
 import QuotePage from "@/app/quote/quote-client";
 import { buildQuotationPdfFileName } from "@/lib/film-quotation";
 
@@ -288,6 +289,10 @@ describe("quotation issuance canonical PDF", () => {
     vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
     const user = userEvent.setup();
     await issueQuotation(user);
+    // jsdom の BlobはNode 24でもarrayBuffer()を持たないため、ダウンロード実体の
+    // 検証だけNode互換Blobに置き換える。発行時のFormData経路は変えない。
+    const originalBlob = globalThis.Blob;
+    vi.stubGlobal("Blob", NodeBlob);
 
     const originalCreateObjectURL = URL.createObjectURL;
     const originalRevokeObjectURL = URL.revokeObjectURL;
@@ -317,7 +322,8 @@ describe("quotation issuance canonical PDF", () => {
       }));
       await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1));
       expect(serializeQuotationPreviewMock).toHaveBeenCalledTimes(1);
-      await expect(new Response(createObjectURL.mock.calls[0]?.[0]).text()).resolves.toBe("%PDF");
+      const issuedBlob = createObjectURL.mock.calls[0]?.[0] as Blob;
+      await expect(issuedBlob.arrayBuffer().then((bytes) => Buffer.from(bytes).toString())).resolves.toBe("%PDF");
       expect(anchorClick.mock.instances[0]).toMatchObject({
         download: "S7-CANONICAL-004.pdf",
         href: "blob:issued-pdf",
@@ -328,6 +334,7 @@ describe("quotation issuance canonical PDF", () => {
       anchorClick.mockRestore();
       Object.defineProperty(URL, "createObjectURL", { value: originalCreateObjectURL, configurable: true });
       Object.defineProperty(URL, "revokeObjectURL", { value: originalRevokeObjectURL, configurable: true });
+      vi.stubGlobal("Blob", originalBlob);
     }
   });
 

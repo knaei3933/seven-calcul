@@ -402,15 +402,66 @@ describe("digital film", () => {
         skuCount: 2,
         skuQuantities: ["5000", "5000"],
         skuNames: ["SKU-A", "SKU-B"],
-        skuFillMlPerChamber: ["20", "30"],
+        skuFillMlPerChamber: ["30", "30"],
         skuBulkNames: ["バルク", "バルク"],
       },
       quantity: "10000",
       printingMethod: "digital",
     });
-    expect(legacy.bulkUsageMl).toBe("612000");
+    expect(legacy.bulkUsageMl).toBe("722000");
+    expect(legacy.bulkCost).toBe("267140");
     expect(legacy.bulkUsageMl).toBe(explicit.bulkUsageMl);
     expect(legacy.bulkCost).toBe(explicit.bulkCost);
+  });
+
+  it("rejects non-string bulk names before calculation", () => {
+    expect(() => calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        skuCount: 2,
+        skuQuantities: ["5000", "5000"],
+        skuBulkNames: [0, 1],
+      } as never,
+      quantity: "10000",
+      printingMethod: "digital",
+    })).toThrow("invalid_sku_bulk_names");
+
+    expect(() => calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        connectedChambers: 2,
+        skuCount: 1,
+        skuQuantities: ["10000"],
+        skuBulkRoomNames: [[1, 2]],
+      } as never,
+      quantity: "10000",
+      printingMethod: "digital",
+    })).toThrow("invalid_sku_bulk_names");
+  });
+
+  it("reports per-SKU chamber names for chambered multi-SKU quotes", () => {
+    const result = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        connectedChambers: 2,
+        skuCount: 2,
+        skuQuantities: ["5000", "5000"],
+        skuChambers: [
+          [
+            { liquidName: "Serum A", fillMl: "10", bulkUnitPrice: "1" },
+            { liquidName: "Water B", fillMl: "30", bulkUnitPrice: "0.1" },
+          ],
+          [
+            { liquidName: "Oil C", fillMl: "10", bulkUnitPrice: "0.8" },
+            { liquidName: "Water B", fillMl: "30", bulkUnitPrice: "0.1" },
+          ],
+        ],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    expect(result.chambersBySku?.[0]?.map((chamber) => chamber.liquidName)).toEqual(["Serum A", "Water B"]);
+    expect(result.chambersBySku?.[1]?.map((chamber) => chamber.liquidName)).toEqual(["Oil C", "Water B"]);
   });
 
   it("uses SKU-to-room bulk names without indexing a SKU name by room", () => {
