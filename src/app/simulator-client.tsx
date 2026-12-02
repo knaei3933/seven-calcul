@@ -1298,6 +1298,9 @@ export default function QuotationPage({
         fillMl: chamber.fill,
         bulkUnitPrice: chamber.price,
       }))),
+      skuBulkRoomNames: form.skus.map((sku) => form.chambers.map((chamber, roomIndex) => (
+        sku.chamberNames[roomIndex] || chamber.name
+      ))),
     } : {}),
   }), [form, skuCount, skuDisplayName, weightedAvgFill, chamberConfigActive, chamberFillsValid, chamberAvgFill]);
   const copperPlateColorTotal = form.skus.reduce(

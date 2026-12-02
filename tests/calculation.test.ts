@@ -380,9 +380,90 @@ describe("digital film", () => {
       quantity: "10000",
       printingMethod: "digital",
     });
-    expect(result.bulkUsageBySku.map((usage) => usage.quantity)).toEqual(["10000", "10000"]);
+    expect(result.bulkUsageBySku.map((usage) => usage.quantity)).toEqual(["5000", "5000"]);
     expect(result.bulkUsageBySku).toHaveLength(2);
-    expect(result.bulkUsageMl).toBe("1382000");
+    expect(result.bulkUsageMl).toBe("722000");
+  });
+
+  it("matches the pre-per-SKU bulk result for legacy records without SKU quantities", () => {
+    const legacy = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        skuCount: 2,
+        skuNames: ["SKU-A", "SKU-B"],
+        skuFillMlPerChamber: ["20", "30"],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    const explicit = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        skuCount: 2,
+        skuQuantities: ["5000", "5000"],
+        skuNames: ["SKU-A", "SKU-B"],
+        skuFillMlPerChamber: ["20", "30"],
+        skuBulkNames: ["バルク", "バルク"],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    expect(legacy.bulkUsageMl).toBe("612000");
+    expect(legacy.bulkUsageMl).toBe(explicit.bulkUsageMl);
+    expect(legacy.bulkCost).toBe(explicit.bulkCost);
+  });
+
+  it("uses SKU-to-room bulk names without indexing a SKU name by room", () => {
+    const result = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        connectedChambers: 2,
+        chambers: [
+          { liquidName: "Serum", fillMl: "10", bulkUnitPrice: "1" },
+          { liquidName: "Water", fillMl: "30", bulkUnitPrice: "0.1" },
+        ],
+        skuCount: 1,
+        skuQuantities: ["10000"],
+        skuBulkNames: ["充填物1"],
+        skuBulkRoomNames: [["Serum A", "Water B"]],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    expect(result.liquids.map((liquid) => liquid.liquidName)).toEqual(["Serum A", "Water B"]);
+    expect(result.liquidCount).toBe(2);
+  });
+
+  it("names unnamed chambers by room number and keeps all-empty simple SKUs as one liquid", () => {
+    const chambers = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        connectedChambers: 2,
+        skuCount: 1,
+        skuQuantities: ["10000"],
+        skuChambers: [[
+          { liquidName: "", fillMl: "10", bulkUnitPrice: "1" },
+          { liquidName: "", fillMl: "30", bulkUnitPrice: "0.1" },
+        ]],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    expect(chambers.liquids.map((liquid) => liquid.liquidName)).toEqual(["室1", "室2"]);
+    expect(chambers.liquidCount).toBe(2);
+
+    const simple = calculatePouchCost({
+      spec: {
+        ...baseSpec,
+        skuCount: 2,
+        skuQuantities: ["5000", "5000"],
+        skuBulkNames: ["", ""],
+      },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    expect(simple.liquids).toHaveLength(1);
+    expect(simple.liquids[0]?.liquidName).toBe("バルク");
   });
 
   it("uses chamber volume weighting when multiple SKUs share chamber liquids", () => {

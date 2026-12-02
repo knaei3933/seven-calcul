@@ -280,6 +280,11 @@ function calculatePouchCostCore(
   if (useSkuBulkUnitPrices && spec.skuBulkUnitPrices!.some((value) => D(value).lt(0))) throw validationError("invalid_sku_bulk_unit_prices");
   const useSkuBulkNames = Array.isArray(spec.skuBulkNames);
   if (useSkuBulkNames && spec.skuBulkNames!.length !== spec.skuCount) throw validationError("invalid_sku_bulk_names");
+  const useSkuBulkRoomNames = Array.isArray(spec.skuBulkRoomNames);
+  if (useSkuBulkRoomNames && (spec.skuBulkRoomNames!.length !== spec.skuCount
+    || spec.skuBulkRoomNames!.some((rooms) => rooms.length !== spec.connectedChambers))) {
+    throw validationError("invalid_sku_bulk_names");
+  }
   const useSkuChambers = Array.isArray(spec.skuChambers);
   if (useSkuChambers && spec.skuChambers!.length !== spec.skuCount) throw validationError("invalid_sku_chambers");
   if (useSkuChambers && spec.skuChambers!.some((chambers) => chambers.length !== spec.connectedChambers
@@ -293,6 +298,16 @@ function calculatePouchCostCore(
         return fill;
       })
     : Array.from({ length: spec.skuCount }, () => D(spec.fillMlPerChamber));
+  // SKU数量を持たない旧データは、バルク量だけ従来どおり総数量1回分として計算する。
+  // フィルム側は旧実装と同じく各SKUに総数量を割り当てる。
+  const equalBulkQuantity = quantityD.div(spec.skuCount);
+  const bulkQuantitiesList: Decimal[] = useSkuQuantities
+    ? skuQuantitiesList
+    : Array.from({ length: spec.skuCount }, (_value, index) => (
+      index === spec.skuCount - 1
+        ? quantityD.minus(equalBulkQuantity.times(spec.skuCount - 1))
+        : equalBulkQuantity
+    ));
   const skuRequiredLengths = skuQuantitiesList.map((skuQuantity) => calculateRequiredProductionLength(
     size,
     skuQuantity,
@@ -434,13 +449,13 @@ function calculatePouchCostCore(
         liquidUses.push({
           skuIndex,
           roomIndex,
-          quantity: skuQuantity,
+          quantity: bulkQuantitiesList[skuIndex],
           fill: D(chamber.fillMl),
           roomFill: D(chamber.fillMl),
           price: D(chamber.bulkUnitPrice ?? spec.bulkUnitPrice),
-          liquidName: spec.skuBulkNames?.[skuIndex]?.[roomIndex]
-            ?? chamber.liquidName
-            ?? `液体${roomIndex + 1}`,
+          liquidName: spec.skuBulkRoomNames?.[skuIndex]?.[roomIndex]?.trim()
+            || chamber.liquidName?.trim()
+            || `室${roomIndex + 1}`,
         });
       });
       return;
@@ -450,13 +465,13 @@ function calculatePouchCostCore(
         liquidUses.push({
           skuIndex,
           roomIndex,
-          quantity: skuQuantity,
+          quantity: bulkQuantitiesList[skuIndex],
           fill: D(chamber.fillMl),
           roomFill: D(chamber.fillMl),
           price: D(chamber.bulkUnitPrice),
-          liquidName: spec.skuBulkNames?.[skuIndex]?.[roomIndex]
-            ?? chamber.liquidName
-            ?? `液体${roomIndex + 1}`,
+          liquidName: spec.skuBulkRoomNames?.[skuIndex]?.[roomIndex]?.trim()
+            || chamber.liquidName?.trim()
+            || `室${roomIndex + 1}`,
         });
       });
       return;
@@ -464,7 +479,7 @@ function calculatePouchCostCore(
     liquidUses.push({
       skuIndex,
       roomIndex: null,
-      quantity: skuQuantity,
+      quantity: bulkQuantitiesList[skuIndex],
       fill: skuFills[skuIndex].times(spec.connectedChambers),
       roomFill: skuFills[skuIndex],
       price: D(spec.skuBulkUnitPrices?.[skuIndex] ?? spec.bulkUnitPrice),
@@ -491,7 +506,7 @@ function calculatePouchCostCore(
       group.base = group.base.plus(base);
     } else {
       liquidGroups.set(liquidKey, {
-        liquidName: use.liquidName.trim() || "バルク名未設定",
+        liquidName: displayLiquidName(use.liquidName),
         uses: [use],
         maxFill: use.roomFill,
         base,
@@ -513,7 +528,7 @@ function calculatePouchCostCore(
     const groupCost = roundUp1(usage.times(weightedPrice));
 
     const otherCosts = group.uses.slice(1).map((use) => roundUp1(
-      use.quantity.times(use.roomFill).times(lossFactor).times(weightedPrice),
+      use.quantity.times(use.fill).times(lossFactor).times(weightedPrice),
     ));
     const firstCost = groupCost.minus(sum(otherCosts));
     group.uses.forEach((use, index) => {
@@ -551,7 +566,7 @@ function calculatePouchCostCore(
     return {
       skuCode: `SKU-${skuIndex + 1}`,
       name: skuCosts[skuIndex]?.name ?? `充填物${skuIndex + 1}`,
-      quantity: skuQuantitiesList[skuIndex].toString(),
+      quantity: bulkQuantitiesList[skuIndex].toString(),
       fillMlPerChamber: skuFills[skuIndex].toString(),
       initialChargeMl: sum(liquids.map((usage) => D(usage.initialChargeMl))).toString(),
       testFillMl: sum(liquids.map((usage) => D(usage.testFillMl))).toString(),
@@ -681,12 +696,22 @@ function calculatePouchCostCore(
     connectedFillingSurchargeRate,
     liquidCount,
     liquids: aggregatedLiquids,
-    chambers: chamberFills.map((chamber, index) => ({
-      position: index + 1,
-      liquidName: chamber.liquidName,
-      fillMl: chamber.fillMl,
-      bulkUnitPriceYen: chamber.bulkUnitPrice,
-    })),
+    chambers: (useSkuChambers && spec.skuCount === 1
+      ? spec.skuChambers![0]!.map((chamber, index) => ({
+        position: index + 1,
+        liquidName: spec.skuBulkRoomNames?.[0]?.[index]?.trim()
+          || chamber.liquidName?.trim()
+          || `室${index + 1}`,
+        fillMl: chamber.fillMl,
+        bulkUnitPriceYen: D(chamber.bulkUnitPrice ?? spec.bulkUnitPrice).toString(),
+      }))
+      : chamberFills.map((chamber, index) => ({
+        position: index + 1,
+        liquidName: chamber.liquidName,
+        fillMl: chamber.fillMl,
+        bulkUnitPriceYen: chamber.bulkUnitPrice,
+      }))
+    ),
     bulkLossRate: params.bulkLossRate,
     initialChargeMl: initialChargePerLiquid.times(liquidCount).toString(),
     testFillMl: testFill.toString(),
@@ -1039,7 +1064,7 @@ function resolveChamberFills(spec: PouchSpec): ResolvedChamberFill[] {
     return spec.chambers.map((chamber, index) => {
       if (D(chamber.fillMl).lte(0)) throw validationError("invalid_chamber_fills");
       return {
-        liquidName: chamber.liquidName?.trim() || `液体${index + 1}`,
+        liquidName: chamber.liquidName?.trim() || `室${index + 1}`,
         fillMl: chamber.fillMl,
         bulkUnitPrice: chamber.bulkUnitPrice ?? spec.bulkUnitPrice,
       };
@@ -1074,6 +1099,10 @@ function groupChambersByLiquid(chambers: ResolvedChamberFill[]) {
 
 function normalizeLiquidName(value: string): string {
   return value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+function displayLiquidName(value: string): string {
+  return value.normalize("NFKC").trim() || "バルク名未設定";
 }
 
 function unresolvedWarnings(spec: PouchSpec, size: SizeMaster, params: CostParameters): WarningCode[] {

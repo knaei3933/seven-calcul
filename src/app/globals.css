@@ -1276,10 +1276,11 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   overflow-wrap: anywhere;
 }
 .price-card-muted::before,
-.price-card-primary::before { background: #7f93ab; }
+.price-card-primary::before { background: #c9d4e2; }
 .price-card-total .price-label,
 .price-card-total .price-value,
 .price-card-total .price-unit { color: #1f3a5f; }
+.price-card-total .price-value { font-size: 14.2pt; font-weight: 900; }
 .quote-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .quote-table th { background: #eef2f7; color: #243447; border: 1px solid #8b96a6; border-top: 1.5px solid #1f3a5f; padding: 1.2mm 1.5mm; font-size: 12.2pt; text-align: center; }
 .quote-table td { border: 1px solid #8b96a6; padding: 1mm 1.4mm; vertical-align: top; background: white; }

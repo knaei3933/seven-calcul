@@ -75,7 +75,7 @@ async function installPreviewFonts(): Promise<void> {
     try {
       await copyFile(
         path.join(/*turbopackIgnore: true*/ fontDirectory, sourceName),
-        path.join(targetDirectory, targetName),
+        path.join(/*turbopackIgnore: true*/ targetDirectory, targetName),
       );
     } catch (error) {
       if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") throw error;
@@ -184,9 +184,11 @@ export async function POST(request: Request): Promise<Response> {
 
   let browser: Browser | null = null;
   let page = null;
+  let ownsPreviewSlot = false;
   const deadline = Date.now() + PREVIEW_TOTAL_TIMEOUT_MS;
   try {
     await acquirePreviewSlot();
+    ownsPreviewSlot = true;
     browser = await getBrowser();
     // ユーザーHTMLではJavaScriptを実行させない。描画に必要なレイアウト操作はCDP経由で行う。
     page = await browser.newPage({
@@ -205,7 +207,13 @@ export async function POST(request: Request): Promise<Response> {
       }
       // route.continueは30xの行き先を検査できない。自前fetchで1段目だけ受け、
       // リダイレクト応答はその時点で遮断する。
-      const response = await route.fetch({ maxRedirects: 0, timeout: PREVIEW_OPERATION_TIMEOUT_MS });
+      let response;
+      try {
+        response = await route.fetch({ maxRedirects: 0, timeout: PREVIEW_OPERATION_TIMEOUT_MS });
+      } catch {
+        await route.abort("connectionrefused");
+        return;
+      }
       if (response.status() >= 300 && response.status() < 400) {
         await route.abort("blockedbyclient");
         return;
@@ -306,7 +314,7 @@ export async function POST(request: Request): Promise<Response> {
     console.error("[preview-pdf] generation failed", error);
     return NextResponse.json({ error: "preview_pdf_failed" }, { status: 500 });
   } finally {
-    releasePreviewSlot();
+    if (ownsPreviewSlot) releasePreviewSlot();
     await page?.close().catch(() => {});
     if (browser) {
       try {

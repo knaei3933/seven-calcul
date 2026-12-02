@@ -123,6 +123,13 @@ describe("quotation preview PDF API", () => {
     }));
     expect(second.status).toBe(429);
     await expect(second.json()).resolves.toMatchObject({ error: "preview_pdf_busy" });
+    const third = await POST(createRequest({ html, fitScale: 1 }, {
+      origin: "http://127.0.0.1:3000",
+      "content-length": String(body.length),
+    }));
+    expect(third.status).toBe(429);
+    await expect(third.json()).resolves.toMatchObject({ error: "preview_pdf_busy" });
+    expect(newPage).toHaveBeenCalledTimes(1);
     releaseFirstPageRef[0]?.();
     const firstResponse = await first;
     expect(firstResponse.status).toBe(500);
@@ -156,6 +163,37 @@ describe("quotation preview PDF API", () => {
     }));
     expect(route.fetch).toHaveBeenCalledWith(expect.objectContaining({ maxRedirects: 0 }));
     expect(route.abort).toHaveBeenCalledWith("blockedbyclient");
+  });
+
+  it("aborts immediately when fetching an allowed asset fails", async () => {
+    const route = {
+      request: () => ({
+        method: () => "GET",
+        url: () => "http://127.0.0.1:3000/media/font.ttf",
+      }),
+      fetch: vi.fn(async () => {
+        throw new Error("asset fetch failed");
+      }),
+      abort: vi.fn(async () => {}),
+    };
+    const setContent = vi.fn(async () => {});
+    newPage.mockImplementation(async () => ({
+      route: (pattern: unknown, handler: (routeArgument: typeof route) => Promise<void>) => handler(route),
+      setContent,
+      emulateMedia: vi.fn(async () => {}),
+      evaluate: vi.fn(async () => ({ ratio: 1, measured: 1123, hasSheet: true, hasFit: true })),
+      pdf: vi.fn(async () => Buffer.from("%PDF-1.4\n")),
+      close: vi.fn(async () => {}),
+    }));
+    const html = '<html lang="ja"><head><meta http-equiv="Content-Security-Policy" content="default-src none"></head><body><div class="a4-sheet"><div class="quote-a4-fit"></div></div></body></html>';
+    const body = { html, fitScale: 1 };
+    const response = await POST(createRequest(body, {
+      origin: "http://127.0.0.1:3000",
+      "content-length": String(JSON.stringify(body).length),
+    }));
+    expect(route.fetch).toHaveBeenCalledTimes(1);
+    expect(route.abort).toHaveBeenCalledWith("connectionrefused");
+    expect(response.status).toBe(500);
   });
 
   it("rejects executable HTML without launching a browser", async () => {
