@@ -3044,7 +3044,7 @@ async function customerDesignSpecificationLines(order: FilmOrder): Promise<strin
 
   let fillingSpec = "-";
   if (connectedChambers != null && totalFillPerPouch != null) {
-    fillingSpec = `${customerSpecNumber(snapshot.fillMlPerChamber)?.toLocaleString("ja-JP") ?? "-"}ml/室 × ${connectedChambers.toLocaleString("ja-JP")}室 ＝ ${totalFillPerPouch.toLocaleString("ja-JP")}ml/枚（${fillingMethod}）`;
+    fillingSpec = `${customerSpecNumber(snapshot.fillMlPerChamber)?.toLocaleString("ja-JP") ?? "-"}g/室 × ${connectedChambers.toLocaleString("ja-JP")}室 ＝ ${totalFillPerPouch.toLocaleString("ja-JP")}g/枚（${fillingMethod}・比重1で換算）`;
   }
 
   const skuNamesText = skuNames.filter((name) => customerSpecText(name) !== "-").join(" / ");
@@ -3059,7 +3059,7 @@ async function customerDesignSpecificationLines(order: FilmOrder): Promise<strin
     const name = customerSpecText(sku.name, customerSpecText(skuNames[index], `SKU-${index + 1}`));
     const skuQuantity = customerSpecNumber(sku.quantity) ?? customerSpecNumber(skuQuantities[index]);
     const fill = customerSpecNumber(sku.fillMlPerChamber);
-    const fillText = fill != null ? ` / ${fill.toLocaleString("ja-JP")}ml/室` : "";
+    const fillText = fill != null ? ` / ${fill.toLocaleString("ja-JP")}g/室・比重1` : "";
     return `${name} ／ ${skuQuantity != null ? `${skuQuantity.toLocaleString("ja-JP")}枚` : "-"}${fillText}`;
   });
   if (!skuLines.length && skuNamesText) {

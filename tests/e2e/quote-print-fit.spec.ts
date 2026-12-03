@@ -88,6 +88,7 @@ test.describe("quote PDF single-page fit", () => {
     await page.getByTestId("fill-test-data").click();
     await page.locator('[aria-label="備考"]').fill(`備考検証。`.repeat(40));
     await expect(page.getByTestId("save-history")).toBeEnabled();
+    await expect.poll(() => page.evaluate(() => document.querySelector<HTMLElement>(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale") || ""), { timeout: 5000 }).not.toBe("");
     await page.getByTestId("save-history").click();
     await expect(page.getByTestId("issue-success")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => page.evaluate(() => Boolean(document.getElementById("quote-pdf-capture-host")))).toBe(false);

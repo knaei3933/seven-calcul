@@ -27,7 +27,7 @@ function jsonResponseForPreviewOr(fetchMock: (url: RequestInfo | URL, init?: Req
     if (target === "/api/quotations/preview-pdf" && init?.method === "POST") {
       const body = JSON.parse(String(init.body)) as { html?: unknown; fitScale?: unknown };
       expect(body.html).toContain('id="quote-preview"');
-      expect(body.fitScale).toBeGreaterThanOrEqual(0.65);
+      expect(body.fitScale).toBeGreaterThanOrEqual(0.82);
       return new Response(pdfBytes, { status: 200, headers: { "Content-Type": "application/pdf" } });
     }
     return fetchMock(url, init);

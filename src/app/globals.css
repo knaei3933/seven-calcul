@@ -1100,10 +1100,10 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   border-top: 2.2mm solid #1f3a5f;
   border-bottom: 0;
   box-shadow: 0 12px 34px rgba(15, 23, 42, .12);
-  padding: 7mm 8mm 6mm;
+  padding: 1.5mm 6mm 0.9mm;
   font-family: var(--font-noto-sans-jp), "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
-  font-size: 13.6pt;
-  line-height: 1.18;
+  font-size: 13.5pt;
+  line-height: 1.08;
   font-variant-numeric: tabular-nums;
   display: flex;
   flex-direction: column;
@@ -1115,69 +1115,71 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   min-height: 0;
   zoom: var(--quote-a4-fit-scale, 1);
 }
-.sheet-header { position: relative; display: flex; justify-content: space-between; gap: 10mm; align-items: start; border-bottom: 1px solid #8b96a6; padding-bottom: 3mm; }
+.sheet-header { position: relative; display: flex; justify-content: space-between; gap: 8mm; align-items: start; border-bottom: 1px solid #8b96a6; padding-bottom: 1.2mm; }
 .sheet-header.document-header { display: block; text-align: right; }
 .sheet-header.document-header .document-title { display: inline-block; min-width: 62mm; text-align: right; }
 .sheet-header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1mm; height: .7mm; background: #1f3a5f; }
 .issuer { max-width: 62%; }
-.issuer-logo { display: flex; align-items: center; gap: 3.5mm; }
+.issuer-logo { display: flex; align-items: center; gap: 2.5mm; }
 .issuer-logo .issuer-brand-logo {
   flex: 0 0 auto;
-  width: 24.7mm;
-  height: 11mm;
+  width: 22mm;
+  height: 9.5mm;
   object-fit: contain;
 }
 .issuer-logo .logo-mark.large { background: #1f3a5f; border-radius: 2.8mm; }
 .issuer-logo strong { display: block; font-size: 14.5pt; letter-spacing: .04em; }
 .issuer-logo small { color: #5b6573; font-size: 9.2pt; letter-spacing: .07em; }
-.issuer address { font-style: normal; margin-top: 2.2mm; font-size: 9.4pt; line-height: 1.3; color: #475569; }
+.issuer address { font-style: normal; margin-top: 2.2mm; font-size: 11pt; line-height: 1.12; color: #475569; }
 .document-title { min-width: 40mm; text-align: right; }
 .document-title .english { margin: 0; color: #1f3a5f; font-size: 9.4pt; letter-spacing: .18em; font-weight: 700; }
-.document-title h2 { margin: .8mm 0 2mm; color: #111827; font-size: 21pt; letter-spacing: .08em; }
+.document-title h2 { margin: .4mm 0 1mm; color: #111827; font-size: 19pt; letter-spacing: .08em; }
 .document-title dl div { display: flex; justify-content: space-between; border-bottom: 1px solid #cbd5e1; padding: .8mm 0; }
 .document-title dt { color: #64748b; font-weight: 600; }
 .document-title dd { font-weight: 800; }
 
-.party-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 2.2mm; align-items: stretch; margin: 2mm 0 2mm; }
-.party-card { min-width: 0; border: 1px solid #c8d2df; border-radius: 1.2mm; padding: 1.6mm 2.2mm; background: white; }
+.party-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 1.6mm; align-items: stretch; margin: 1.2mm 0 1.2mm; }
+.party-card { min-width: 0; border: 1px solid #c8d2df; border-radius: 1.2mm; padding: 1mm 1.8mm; background: white; }
 .party-card h3 { margin: 0 0 1mm; color: #1f3a5f; font-size: 10.2pt; font-weight: 800; letter-spacing: .07em; }
-.party-card p { margin: 0 0 .4mm; font-size: 10.2pt; line-height: 1.2; }
+.party-card p { margin: 0 0 .4mm; font-size: 11pt; line-height: 1.08; }
 .party-card .customer { font-size: 13pt; font-weight: 900; color: #111827; }
-.party-card .party-meta { margin-top: .8mm; color: #64748b; font-size: 8.6pt; overflow-wrap: anywhere; }
+.party-card .party-meta { margin-top: .8mm; color: #64748b; font-size: 11pt; overflow-wrap: anywhere; }
 .party-card .condition-list { margin: 1.1mm 0 0; padding-top: 1mm; border-top: 1px solid #dbe2ea; }
-.party-card .condition-list > div { display: grid; grid-template-columns: 21mm minmax(0, 1fr); gap: 2mm; align-items: baseline; padding: .35mm 0; border-bottom: 1px dotted #dbe2ea; font-size: 10.2pt; }
+.party-card .condition-list > div { display: grid; grid-template-columns: 21mm minmax(0, 1fr); gap: 2mm; align-items: baseline; padding: .35mm 0; border-bottom: 1px dotted #dbe2ea; font-size: 11pt; }
 .party-card .condition-list > div:last-child { border-bottom: 0; }
 .party-card .condition-list dt { color: #4b5563; font-weight: 700; white-space: nowrap; }
 .party-card .condition-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.party-card .greeting { margin-top: 1.1mm; padding-top: .8mm; border-top: 1px solid #dbe2ea; color: #374151; font-size: 9.2pt; line-height: 1.2; }
+.party-card .greeting { margin-top: 1.1mm; padding-top: .8mm; border-top: 1px solid #dbe2ea; color: #374151; font-size: 11pt; line-height: 1.2; }
 .party-card.issuer-card { background: #f6f8fb; }
 .party-card .issuer-logo { display: flex; align-items: center; gap: 2.4mm; margin-bottom: 1.2mm; }
 .party-card .issuer-logo .issuer-brand-logo { flex: 0 0 auto; width: 24mm; height: 10.8mm; object-fit: contain; }
 .party-card .issuer-logo strong { display: block; font-size: 12.4pt; line-height: 1.15; }
-.party-card .issuer-logo small { display: block; margin-top: .5mm; color: #5b6573; font-size: 8.4pt; letter-spacing: .07em; }
-.party-card address { font-style: normal; font-size: 9.2pt; line-height: 1.32; color: #475569; }
+.party-card .issuer-logo small { display: block; margin-top: .5mm; color: #5b6573; font-size: 11pt; letter-spacing: .07em; }
+.party-card address { font-style: normal; font-size: 11pt; line-height: 1.12; color: #475569; }
 .issuer-contact-line { display: block; }
 .issuer-contact-list { margin: 1.1mm 0 0; padding-top: 1mm; border-top: 1px solid #dbe2ea; }
-.issuer-contact-list > div { display: grid; grid-template-columns: 14mm minmax(0, 1fr); gap: 2mm; padding: .35mm 0; font-size: 10pt; }
+.issuer-contact-list > div { display: grid; grid-template-columns: 14mm minmax(0, 1fr); gap: 2mm; padding: .35mm 0; font-size: 11pt; }
 .issuer-contact-list dt { color: #4b5563; font-weight: 700; }
 .issuer-contact-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .pouch-shape { margin-right: 1.2mm; color: #1f3a5f; font-weight: 800; }
 .recipient-block p { margin: 0 0 .8mm; }
 .recipient-block .customer { font-size: 14pt; font-weight: 900; color: #111827; }
-.recipient-block .greeting { margin-top: 2mm; color: #374151; font-size: 9.8pt; }
-.price-highlight { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.8mm; align-items: stretch; margin: 2mm 0 1.8mm; }
-.quote-spec { margin: 0; padding: 1.6mm 2.2mm 1.4mm; background: #f8fafc; border: 1px solid #d8dfe9; border-radius: 1.2mm; }
-.quote-spec h3 { margin: 0 0 .8mm; color: #1f3a5f; font-size: 10.8pt; font-weight: 800; letter-spacing: .06em; }
+.recipient-block .greeting { margin-top: 2mm; color: #374151; font-size: 11pt; }
+.price-highlight { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.4mm; align-items: stretch; margin: 1.2mm 0 1mm; }
+.quote-spec { margin: 0; padding: 1mm 1.8mm .8mm; background: #f8fafc; border: 1px solid #d8dfe9; border-radius: 1.2mm; }
+.quote-spec h3 { margin: 0 0 .8mm; color: #1f3a5f; font-size: 11.5pt; font-weight: 800; letter-spacing: .06em; }
 .quote-spec dl { display: grid; grid-template-columns: 1fr; gap: 0; margin: 0; }
-.quote-spec dl > div { display: grid; grid-template-columns: 26mm 1fr; align-items: baseline; gap: 2.4mm; padding: .35mm 0; border-bottom: 1px dotted #cbd5e1; font-size: 11.2pt; min-width: 0; }
+.quote-spec dl > div { display: grid; grid-template-columns: 26mm 1fr; align-items: baseline; gap: 1.8mm; padding: .1mm 0; border-bottom: 1px dotted #cbd5e1; font-size: 13.5pt; min-width: 0; }
 .quote-spec dl > div:last-child { border-bottom: 0; }
 .quote-spec dt { color: #4b5563; font-weight: 700; }
 .quote-spec dd { margin: 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.quote-spec dd.compact-list { columns: 1; }
+.quote-spec .liquid-summary-grid { display: block; margin-top: .3mm; color: #4b5563; font-size: 11pt; line-height: 1; columns: 6; column-gap: 2mm; }
 .quote-spec .sheet-editable { white-space: pre-wrap; }
 .bulk-usage-row { display: block; overflow-wrap: anywhere; }
 .bulk-usage-total { display: block; margin-top: .35mm; font-weight: 800; }
-.bulk-usage-liquid-total { display: block; margin-top: .3mm; color: #4b5563; font-size: 10.2pt; font-weight: 600; }
-.bulk-usage-note { display: block; margin-top: .3mm; color: #64748b; font-size: 9.8pt; font-weight: 500; }
+.bulk-usage-liquid-total { display: block; margin-top: .3mm; color: #4b5563; font-size: 11pt; font-weight: 600; }
+.bulk-usage-note { display: block; margin-top: .3mm; color: #64748b; font-size: 11pt; font-weight: 500; }
 .film-printing { display: block; font-weight: 700; }
 .chamber-toggle { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--primary); cursor: pointer; }
 .chamber-editor { display: grid; gap: 6px; margin-top: 8px; padding: 10px; border: 1px solid #d8dfe9; border-radius: 8px; background: #f8fafc; max-width: 100%; box-sizing: border-box; }
@@ -1204,8 +1206,8 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   flex-direction: column;
   gap: .7mm;
   min-width: 0;
-  height: 18mm;
-  padding: 1.5mm 1.7mm 1.3mm;
+  height: 13.8mm;
+  padding: .6mm 1.5mm .5mm;
   background: white;
   border: 1px solid #c9d4e2;
   border-radius: .8mm;
@@ -1228,14 +1230,14 @@ body:has(main.supplier-po-page) .global-header { display: none; }
 .price-card .price-label {
   min-height: 0;
   color: #384a5f;
-  font-size: 8.6pt;
+  font-size: 11pt;
   font-weight: 800;
   letter-spacing: .04em;
 }
 .price-card .price-condition {
   min-height: 0;
   color: #7a879a;
-  font-size: 6.6pt;
+  font-size: 11pt;
   font-weight: 600;
   line-height: 1.18;
   display: -webkit-box;
@@ -1267,7 +1269,7 @@ body:has(main.supplier-po-page) .global-header { display: none; }
 .price-card .price-unit {
   flex: 0 0 auto;
   color: #64748b;
-  font-size: 7pt;
+  font-size: 11pt;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -1280,32 +1282,32 @@ body:has(main.supplier-po-page) .global-header { display: none; }
 .price-card-total .price-unit { color: #1f3a5f; }
 .price-card-total .price-value { font-size: 14.2pt; font-weight: 900; }
 .quote-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.quote-table th { background: #eef2f7; color: #243447; border: 1px solid #8b96a6; border-top: 1.5px solid #1f3a5f; padding: 1.2mm 1.5mm; font-size: 12.2pt; text-align: center; }
-.quote-table td { border: 1px solid #8b96a6; padding: 1mm 1.4mm; vertical-align: top; background: white; }
+.quote-table th { background: #eef2f7; color: #243447; border: 1px solid #8b96a6; border-top: 1.5px solid #1f3a5f; padding: .7mm 1.2mm; font-size: 13.5pt; text-align: center; }
+.quote-table td { border: 1px solid #8b96a6; padding: .5mm 1.2mm; vertical-align: top; background: white; }
 .quote-table th:nth-child(1), .quote-table td:nth-child(1) { width: 42%; text-align: left; }
 .quote-table th:not(:first-child), .quote-table td:not(:first-child) { text-align: right; }
-.quote-table small { display: block; margin-top: .4mm; color: #64748b; font-size: 10pt; line-height: 1.18; font-weight: 400; }
+.quote-table small { display: none; }
 .film-composition { letter-spacing: .01em; }
 .sheet-editable { border-bottom: 1px dashed transparent; cursor: text; display: inline; line-height: inherit; min-width: 0; outline: none; transition: background .12s ease, border-color .12s ease; vertical-align: baseline; white-space: pre-wrap; }
 .sheet-editable:hover { background: #fffbeb; border-bottom-color: #f59e0b; }
 .sheet-editable:focus { background: #eff6ff; border-bottom-color: var(--primary); box-shadow: 0 2px 0 rgba(37, 99, 235, .18); }
 .sheet-editable.money { font: inherit; text-align: inherit; }
-.total-block { margin-left: auto; width: min(86mm, 100%); margin-top: 1.8mm; font-size: 11pt; }
+.total-block { margin-left: auto; width: min(86mm, 100%); margin-top: .8mm; font-size: 13.5pt; }
 .total-block > div { display: flex; justify-content: space-between; gap: 3.6mm; padding: .8mm 0; border-bottom: 1px solid #d8dfe9; }
 .total-block span { color: #4b5563; }
 .total-block strong { font-weight: 800; }
 .total-block .grand { border-top: 3px double #1f3a5f; border-bottom: 0; margin-top: .7mm; font-size: 13.6pt; color: #17223a; }
-.terms { margin-top: 1.6mm; border: 1px solid #d8dfe9; padding: 1.8mm 2.2mm; background: #f8fafc; }
+.terms { margin-top: .4mm; border: 1px solid #d8dfe9; padding: .5mm 1.5mm; background: #f8fafc; }
 .terms dl div { display: flex; gap: 4mm; border-bottom: 0; padding: .6mm 0; }
 .terms dt { flex: 0 0 32mm; color: #4b5563; font-weight: 700; white-space: nowrap; }
 .terms dd { margin: 0; }
-.terms .notes { margin: .8mm 0 0; padding: 0; border: 0; color: #374151; font-size: 8.8pt; line-height: 1.15; }
+.terms .notes { margin: 0; padding: 0; border: 0; color: #374151; font-size: 11pt; line-height: 1; }
 .terms .notes strong { display: block; margin-bottom: .8mm; }
-.terms .notes .sheet-editable { display: block; column-count: 2; column-gap: 3mm; }
-.sheet-footer { margin-top: auto; display: grid; gap: 1.8mm; border-top: 1px solid #8b96a6; padding-top: 2mm; padding-bottom: 2mm; color: #4b5563; font-size: 9.6pt; }
+.terms .notes .sheet-editable { display: block; column-count: 4; column-gap: 2.5mm; }
+.sheet-footer { margin-top: auto; display: grid; gap: .8mm; border-top: 1px solid #8b96a6; padding-top: .8mm; padding-bottom: .8mm; color: #4b5563; font-size: 11pt; }
 .sheet-footer p { max-width: 88mm; margin: 0; line-height: 1.3; }
 .footer-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6mm; align-items: start; }
-.footer-contact { display: grid; gap: .5mm; justify-items: end; font-size: 9.2pt; line-height: 1.2; color: #374151; }
+.footer-contact { display: grid; gap: .5mm; justify-items: end; font-size: 11pt; line-height: 1.2; color: #374151; }
 /* 인쇄 시 적용되는 footer 여백을 오프스크린 측정 클론에도 동일하게 반영한다. */
 body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
 #quote-print-measure-host {
@@ -1325,6 +1327,15 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
 }
 #quote-print-measure-host .quote-a4-fit {
   zoom: 1 !important;
+}
+#quote-print-measure-host .terms .notes .sheet-editable,
+#quote-pdf-capture-host .terms .notes .sheet-editable {
+  white-space: normal !important;
+}
+#quote-print-measure-host .price-highlight,
+#quote-pdf-capture-host .price-highlight {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  margin: 1.2mm 0 1mm !important;
 }
 #quote-pdf-capture-host {
   position: fixed;
@@ -1450,7 +1461,7 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
     overflow: hidden;
     zoom: var(--quote-a4-fit-scale, 1);
   }
-  .sheet-footer { margin-top: 6mm !important; }
+  .sheet-footer { margin-top: 3mm !important; }
   body:has(.printable-detail) .global-header { display: none !important; }
   body:has(.printable-detail) main { height: auto !important; overflow: visible !important; }
   body:has(.printable-detail) .history-toolbar,

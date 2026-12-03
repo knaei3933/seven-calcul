@@ -25,6 +25,7 @@ import {
 import type { CustomerMaster } from "@/lib/quotation-shared";
 import type { QuotationOwnerDomain } from "@/lib/quotation-shared";
 import { buildQuotationPdfFileName, type FilmQuotationData } from "@/lib/film-quotation";
+import { measureQuoteOverflow } from "@/lib/quote-overflow";
 
 const LAST_CHECKLIST_URL_KEY = "pouch-last-checklist-url-v1";
 const ACTIVE_REVISION_KEY = "pouch-active-quotation-revision-v1";
@@ -151,17 +152,22 @@ async function generateQuotationPdfFromPreview(): Promise<Blob> {
   const fitScale = Math.min(Number.parseFloat(
     fit ? getComputedStyle(fit).getPropertyValue("--quote-a4-fit-scale") : "1",
   ) || 1, 1);
-  if (!Number.isFinite(fitScale) || fitScale < 0.65) {
+  if (!Number.isFinite(fitScale) || fitScale < 0.82) {
     throw new QuotationPdfError("見積書の内容がA4 1ページに収まりません。SKU数・品名・説明文・備考を短くしてください。");
   }
   const htmlDocument = serializeQuotationPreviewToHtmlDocument(preview, fitScale);
-  const response = await fetch("/api/quotations/preview-pdf", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ html: htmlDocument, fitScale }),
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { message?: string } | null;
+  let response: Response | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    response = await fetch("/api/quotations/preview-pdf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ html: htmlDocument, fitScale }),
+    });
+    if (response.status !== 429) break;
+    await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+  }
+  if (!response || !response.ok) {
+    const payload = response ? await response.json().catch(() => null) as { message?: string } | null : null;
     throw new QuotationPdfError(payload?.message ?? "見積書のA4 PDFを作成できませんでした。もう一度お試しください。");
   }
   const bytes = await response.arrayBuffer();
@@ -274,7 +280,7 @@ const defaultQuote: QuoteForm = {
   fillingUnitDisplay: "",
   fillingAmountDisplay: "",
   bulkItemName: "バルク費用",
-  bulkItemDescription: "充填液体材料（原価×1.4／貴社支給の場合は金額表示なし）",
+  bulkItemDescription: "充填液体材料（当社販売時のみ）",
   customItemName: "金型費用",
   customItemDescription: "カスタム金型制作一式（ロット1回）",
   setupItemName: "セットアップ費用",
@@ -344,7 +350,7 @@ const defaultQuote: QuoteForm = {
     "1. 製造工程の特性上、最終的な出来高はご注文数量に対し±10%程度の過不足が生じる場合があります。",
     "2. 過不足が10%以内の場合は、実際の出来高数量にて納品し、ご注文数量にて請求いたします（過不足に対する返金・追加請求は行いません）。",
     "3. 過不足が10%を超えた場合のみ、超過分×充填単価にて不足分は返金、過剰分は追加請求いたします。",
-  ].join("\n"),
+  ].join("／"),
   sealText: "検討済",
   footerNote: "本お見積りに関するご不明点は、下記連絡先までお気軽にお問い合わせください。",
   purchaseOrderJson: "",
@@ -369,9 +375,9 @@ function quoteFormDefaults(profile: QuoteOwnerProfile | null | undefined): Quote
     issuerWebsite: hasResolvedOwner ? owner.website : "",
     notes: hasResolvedOwner && owner.ownerDomain !== "seven"
       ? defaultQuote.notes
-        .split("\n")
+        .split("／")
         .filter((note) => note !== SEVEN_BULK_SAMPLE_NOTE)
-        .join("\n")
+        .join("／")
       : defaultQuote.notes,
   };
   return {
@@ -800,9 +806,14 @@ export default function PrintableQuotationPage({
         .reduce((total, key) => total + (Number.parseFloat(cloneStyle[key]) || 0), 0);
       const designHeightMm = 288;
       const budgetPx = designHeightMm * (96 / 25.4) - reserved;
-      const measuredPx = cloneFit ? Math.max(cloneFit.scrollHeight, cloneFit.offsetHeight) : 0;
-      const scale = measuredPx > budgetPx && budgetPx > 0 ? budgetPx / measuredPx : 1;
-
+      const overflow = measureQuoteOverflow(budgetPx, budgetPx, host);
+      const measuredPx = Math.max(
+        cloneFit ? Math.max(cloneFit.scrollHeight, cloneFit.offsetHeight) : 0,
+        overflow.measuredHeight,
+      );
+      const rawScale = measuredPx > budgetPx && budgetPx > 0 ? budgetPx / measuredPx : 1;
+      // 印刷メディアのフッター余白ずれに対する安全率。下限付近ではさらに縮めず発行エラーへ任せる。
+      const scale = rawScale > 0.86 ? rawScale * 0.985 : rawScale;
       content.style.setProperty("--quote-a4-fit-scale", scale.toFixed(5));
       host.replaceChildren();
       host.remove();
@@ -1100,7 +1111,7 @@ export default function PrintableQuotationPage({
       };
       const pdfBlob = await generateQuotationPdfFromPreview().catch((error: unknown) => {
         console.error("[quotation-pdf] PDF generation failed", error);
-        throw new QuotationPdfError("見積書のA4 PDFを作成できませんでした。もう一度お試しください。");
+        throw error instanceof QuotationPdfError ? error : new QuotationPdfError("見積書のA4 PDFを作成できませんでした。もう一度お試しください。");
       });
 
       const issuancePayload = {
@@ -1108,7 +1119,7 @@ export default function PrintableQuotationPage({
           deliveryDate: deliveryDateForQuote,
           revisionOf: form.revisionOf || undefined,
           status: "draft",
-          productName: form.skuNames.filter((name) => name.trim()).join(" / ") || form.productName,
+          productName: displayProductName(),
           filmCostPerPiece: D(form.filmCostPerPiece).plus(form.copperPlateCostPerPiece).toString(),
           pricePerPiece: shownTotals.pricePerPiece.toString(),
           subtotal: shownTotals.subtotal.toString(),
@@ -1158,7 +1169,7 @@ export default function PrintableQuotationPage({
       formData.append("payload", JSON.stringify(issuancePayload));
       formData.append("pdf", pdfBlob, buildQuotationPdfFileName({
         issueDate: form.issueDate,
-        productName: form.skuNames.filter((name) => name.trim()).join(" / ") || form.productName,
+        productName: displayProductName(),
         customerName: form.customerName,
       }));
       const response = await fetch("/api/quotations", {
@@ -1240,7 +1251,7 @@ export default function PrintableQuotationPage({
         savedRecordId,
         buildQuotationPdfFileName({
           issueDate: form.issueDate,
-          productName: form.skuNames.filter((name) => name.trim()).join(" / ") || form.productName,
+          productName: displayProductName(),
           customerName: form.customerName,
         }),
       );
@@ -1292,7 +1303,7 @@ export default function PrintableQuotationPage({
   if (!parsedCustomLotCost || parsedCustomLotCost.lt(0)) invalidCalculationFields.push("金型費用");
   if (!parsedCustomQuantity || parsedCustomQuantity.lte(0)) invalidCalculationFields.push("金型数");
   const valid = invalidCalculationFields.length === 0;
-  // 発行必須: 顧客名・郵便番号・電話番号・住所・メール + 全SKU品名。
+  // 発行必須: 顧客名・郵便番号・電話番号・住所・メール + 全SKUバルク名。
   const missingIssueFields: string[] = [];
   if (!form.customerName.trim()) missingIssueFields.push("会社名");
   if (!form.customerPostalCode.trim()) missingIssueFields.push("郵便番号");
@@ -1302,7 +1313,7 @@ export default function PrintableQuotationPage({
   if (!customerEmail) missingIssueFields.push("メールアドレス");
   else if (!CUSTOMER_EMAIL_PATTERN.test(customerEmail)) missingIssueFields.push("メールアドレス（形式）");
   form.skuNames.forEach((name, index) => {
-    if (!name.trim()) missingIssueFields.push(`製品名（SKU-${index + 1}）`);
+    if (!name.trim()) missingIssueFields.push(`バルク名（SKU-${index + 1}）`);
   });
   const unresolvedQuoteOwner = ownerDomain === "unresolved" || !ownerProfile;
   const issueReady = valid && missingIssueFields.length === 0 && !unresolvedQuoteOwner;
@@ -1528,6 +1539,25 @@ export default function PrintableQuotationPage({
     if (override !== undefined && isFiniteNumber(override)) return override.trim();
     return formatNumber(value, 0);
   };
+
+  const bulkDisplayName = (index: number, fallback: string) => (
+    form.skuNames[index]?.trim() || fallback || `充填物${index + 1}`
+  );
+  const displayProductName = () => (
+    form.productName.trim()
+      || form.skuNames.map((name) => name.trim()).filter(Boolean).join(" / ")
+      || calculationChecklistSnapshot?.skus?.map((sku) => sku.name).filter(Boolean).join(" / ")
+      || "パウチ製品"
+  );
+  const bulkSupplyOnly = D(calculationChecklistSnapshot?.bulkUsageMl ?? "0").gt(0)
+    && (!shownTotals || !D(shownTotals.bulkAmount).gt(0));
+  const liquidTotalText = calculationChecklistSnapshot?.liquids?.length
+    ? calculationChecklistSnapshot.liquids.map((liquid) => `${liquid.liquidName} ${formatNumber(liquid.usageMl)}g`).join("／")
+    : "";
+  const combineInitialFees = Boolean(shownTotals
+    && D(shownTotals.copperAmount).gt(0)
+    && D(shownTotals.setupAmount).gt(0)
+    && D(shownTotals.customAmount).gt(0));
 
   const rejectInvalidNumber = (node: HTMLElement, fallback: string) => {
     node.textContent = fallback;
@@ -2143,8 +2173,8 @@ export default function PrintableQuotationPage({
             </label>
             {form.skuNames.map((name, index) => (
               <label key={index} className={name.trim() ? "filled wide" : "required wide"}>
-                製品名（SKU-{index + 1}）★
-                <input value={name} onChange={(e) => setForm((old) => ({ ...old, skuNames: old.skuNames.map((v, i) => i === index ? e.target.value : v) }))} placeholder="製品名を入力" />
+                バルク名（SKU-{index + 1}）★
+                <input value={name} onChange={(e) => setForm((old) => ({ ...old, skuNames: old.skuNames.map((v, i) => i === index ? e.target.value : v) }))} placeholder="バルク名を入力" />
               </label>
             ))}
           </div>
@@ -2232,7 +2262,7 @@ export default function PrintableQuotationPage({
           <section className="quote-spec" aria-labelledby="quote-spec-title" data-testid="quote-spec">
             <h3 id="quote-spec-title">お見積製品仕様</h3>
             <dl>
-              <div><dt>品名</dt><dd><EditableText value={form.productName} label="見積品名" onCommit={(next) => update("productName", next.trim())} /></dd></div>
+              <div><dt>品名</dt><dd className="compact-list"><EditableText value={form.productName} label="見積品名" onCommit={(next) => update("productName", next.trim())} /></dd></div>
               <div>
                 <dt>パウチ仕様</dt>
                 <dd>
@@ -2241,59 +2271,52 @@ export default function PrintableQuotationPage({
                 </dd>
               </div>
               <div><dt>数量</dt><dd><EditableText value={numberDisplay(form.quantity)} label="見積数量" className="money" onCommit={commitQuantity} /> 枚</dd></div>
-              <div><dt>充填仕様</dt><dd>{calculationChecklistSnapshot
-                ? (calculationChecklistSnapshot.skus && calculationChecklistSnapshot.skus.length > 1
-                  ? calculationChecklistSnapshot.skus.map((sku, index) => {
-                    const displayName = form.skuNames[index]?.trim() || sku.name;
-                    const skuChambers = calculationChecklistSnapshot.chambersBySku?.[index];
-                    if (skuChambers?.length) {
-                      const totalFill = sum(skuChambers.map((chamber) => D(chamber.fillMl))).toString();
-                      return `${displayName} ${skuChambers.map((chamber) => `${chamber.position}室:${chamber.liquidName} ${formatNumber(chamber.fillMl)}ml`).join("／")} ＝ ${formatNumber(totalFill)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`;
-                    }
-                    const fill = calculationChecklistSnapshot.bulkUsageBySku?.[index]?.fillMlPerChamber ?? sku.fillMlPerChamber;
-                    return `${displayName} ${formatNumber(fill)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(D(fill).times(calculationChecklistSnapshot.connectedChambers).toString())}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`;
-                  }).join("／")
-                  : calculationChecklistSnapshot.chambers && calculationChecklistSnapshot.chambers.length > 1
-                    ? `${calculationChecklistSnapshot.chambers.map((chamber) => `${chamber.position}室:${chamber.liquidName} ${formatNumber(chamber.fillMl)}ml`).join("／")} ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`
-                    : `${formatNumber(calculationChecklistSnapshot.fillMlPerChamber)}ml/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(calculationChecklistSnapshot.totalFillMlPerPouch)}ml/枚（${calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填"}）`)
-                : "-"}</dd></div>
-	              {D(calculationChecklistSnapshot?.bulkUsageMl ?? "0").gt(0) ? (
+              <div><dt>充填仕様</dt><dd className="compact-list" data-testid="filling-spec">{calculationChecklistSnapshot ? (
+                <>
+                {(() => {
+                  const fills = calculationChecklistSnapshot.skus?.map((sku) => sku.fillMlPerChamber) ?? [];
+                  const quantities = calculationChecklistSnapshot.skus?.map((sku) => sku.quantity) ?? [];
+                  const uniformFill = fills.length > 0 && fills.every((fill) => fill === fills[0])
+                    ? fills[0]
+                    : null;
+                  const weightedFillPerPouch = fills.length === quantities.length && quantities.length > 0
+                    ? sum(fills.map((fill, index) => D(fill).times(D(quantities[index])))).div(sum(quantities.map((quantity) => D(quantity)))).times(calculationChecklistSnapshot.connectedChambers)
+                    : null;
+                  const fillSummary = uniformFill
+                    ? `${formatNumber(uniformFill)}g/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(D(uniformFill).times(calculationChecklistSnapshot.connectedChambers).toString())}g/枚`
+                    : `合計 ${formatNumber(weightedFillPerPouch?.toString() ?? calculationChecklistSnapshot.totalFillMlPerPouch)}g/枚`;
+                  const method = calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填";
+                  return `${fillSummary}（${method}・gは比重1で換算）`;
+                })()}
+                {liquidTotalText ? <small className="liquid-summary-grid">液別合計 {liquidTotalText}</small> : null}
+                {calculationChecklistSnapshot?.skus?.length && calculationChecklistSnapshot.skus.length <= 5 ? (
+                  <small className="liquid-summary-grid">
+                    {`SKU ${calculationChecklistSnapshot.skus.map((sku, index) => `${bulkDisplayName(index, sku.name)} ${formatNumber(sku.quantity)}枚`).join("／")}`}
+                  </small>
+                ) : null}
+                  </>
+                ) : "-"}</dd></div>
+              {bulkSupplyOnly ? (
 	                <div>
 	                  <dt>バルク量</dt>
 	                  <dd data-testid="bulk-supply-amount">
-	                    {calculationChecklistSnapshot?.bulkUsageBySku?.length ? (
-	                      <>
-	                        {calculationChecklistSnapshot.bulkUsageBySku.map((usage, index) => {
-	                          const usageLiquids = calculationChecklistSnapshot.bulkUsageBySkuLiquid?.filter((liquid) => liquid.skuCode === usage.skuCode)
-	                            ?? usage.liquids
-	                            ?? [];
-	                          const liquidText = usageLiquids.length > 1
-	                            ? `（${usageLiquids.map((liquid) => `${liquid.liquidName} ${formatNumber(liquid.usageMl)}g`).join("／")}）`
-	                            : "";
-	                          return (
-	                            <span className="bulk-usage-row" key={usage.skuCode}>
-	                              {`${form.skuNames[index]?.trim() || calculationChecklistSnapshot.skus?.[index]?.name || usage.name} ${formatNumber(usage.usageMl)}g${liquidText}`}
-	                            </span>
-	                          );
-	                        })}
-	                        <span className="bulk-usage-total">
-	                          {`合計 ${formatNumber(calculationChecklistSnapshot.bulkUsageMl)}g`}
-	                        </span>
-	                        {calculationChecklistSnapshot.liquids && calculationChecklistSnapshot.liquids.length > 1 ? (
-	                          <span className="bulk-usage-liquid-total">
-	                            {`液別合計 ${calculationChecklistSnapshot.liquids.map((liquid) => `${liquid.liquidName} ${formatNumber(liquid.usageMl)}g`).join("／")}`}
-	                          </span>
-	                        ) : null}
-	                        <span className="bulk-usage-note">（貴社ご支給ください）</span>
-	                      </>
-	                    ) : `${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")}g（貴社ご支給ください）`}
+		                    <>
+		                      {liquidTotalText ? (
+		                        <span className="bulk-usage-liquid-total">
+		                          {`液別合計 ${liquidTotalText}`}
+		                        </span>
+		                      ) : null}
+		                      <span className="bulk-usage-total">
+                        {`合計 ${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")}g`}
+		                      </span>
+		                      {bulkSupplyOnly ? (
+		                        <span className="bulk-usage-note">（貴社ご支給ください）</span>
+		                      ) : null}
+		                    </>
 	                  </dd>
 	                </div>
               ) : null}
               <div><dt>フィルム構成</dt><dd><EditableText value={form.filmComposition || DEFAULT_FILM_COMPOSITION} label="フィルム構成" onCommit={(next) => update("filmComposition", next.trim())} /></dd></div>
-              {calculationChecklistSnapshot?.skus?.length ? (
-                <div><dt>SKU</dt><dd>{calculationChecklistSnapshot.skus.map((sku, index) => `${form.skuNames[index]?.trim() || sku.name} ／ ${formatNumber(sku.quantity)}枚`).join("　")}</dd></div>
-              ) : null}
             </dl>
           </section>
 
@@ -2305,7 +2328,7 @@ export default function PrintableQuotationPage({
                 <div className="price-card price-card-muted">
                   <div className="price-card-head">
                     <span className="price-label">パウチ単価</span>
-                    <span className="price-condition">（バルク・セットアップ・金型・銅版除く／税抜）</span>
+                    <span className="price-condition">（バルク等除く／税抜）</span>
                   </div>
                   <div className="price-value-row">
                     <strong data-testid="quote-pouch-price-per-piece" className="price-value">
@@ -2381,7 +2404,7 @@ export default function PrintableQuotationPage({
                   </tr>
                   <tr>
                     <td>
-                      <strong><EditableText value={form.filmItemName} label="フィルム項目名" onCommit={(next) => update("filmItemName", next.trim())} /></strong>
+                      <strong><EditableText value={form.filmItemName} label="フィルム項目名" onCommit={(next) => update("filmItemName", next.trim())} />（{form.printingMethod === "gravure" ? "グラビア印刷" : "デジタル印刷"}）</strong>
                       <small className="film-printing" data-testid="film-printing-method">印刷方式：{form.printingMethod === "gravure" ? "グラビア印刷" : "デジタル印刷"}</small>
                       {calculationChecklistSnapshot?.sascheCandidate ? (
                         <small className="film-composition">
@@ -2420,7 +2443,16 @@ export default function PrintableQuotationPage({
                     }} /> m</span></td>
                     <td><EditableText value={moneyDisplay(shownTotals.filmAmount, form.filmAmountDisplay)} label="フィルム金額" className="money" onCommit={commitFilmAmount} /></td>
                   </tr>
-                  {shownTotals && D(shownTotals.copperAmount).gt(0) ? (
+                  {shownTotals && combineInitialFees ? (
+                    <tr data-testid="combined-initial-fee-line">
+                      <td>
+                        <strong>初期費用（銅版・セットアップ・金型）</strong>
+                      </td>
+                      <td>—</td>
+                      <td>—</td>
+                      <td className="money">{moneyDisplay(D(shownTotals.copperAmount).plus(shownTotals.setupAmount).plus(shownTotals.customAmount).toString())}</td>
+                    </tr>
+                  ) : shownTotals && D(shownTotals.copperAmount).gt(0) ? (
                     <tr>
                       <td>
                       <strong><EditableText value={form.copperItemName} label="銅版費項目名" onCommit={(next) => update("copperItemName", next.trim())} /></strong>
@@ -2432,7 +2464,7 @@ export default function PrintableQuotationPage({
                       <td><EditableText value={moneyDisplay(shownTotals.copperAmount, form.copperAmountDisplay)} label="銅版費金額" className="money" onCommit={commitCopperAmount} /></td>
                     </tr>
                   ) : null}
-                  {shownTotals && D(shownTotals.setupAmount).gt(0) ? (
+                  {!combineInitialFees && shownTotals && D(shownTotals.setupAmount).gt(0) ? (
                     <tr data-testid="setup-line">
                       <td>
                         <strong><EditableText value={form.setupItemName} label="セットアップ項目名" onCommit={(next) => update("setupItemName", next.trim())} /></strong>
@@ -2443,7 +2475,7 @@ export default function PrintableQuotationPage({
                       <td><EditableText value={moneyDisplay(shownTotals.setupAmount, form.setupAmountDisplay)} label="セットアップ金額" className="money" onCommit={commitSetupAmount} /></td>
                     </tr>
                   ) : null}
-                  {shownTotals && D(shownTotals.customAmount).gt(0) ? (
+                  {!combineInitialFees && shownTotals && D(shownTotals.customAmount).gt(0) ? (
                     <tr data-testid="custom-line">
                       <td>
                         <strong><EditableText value={form.customItemName} label="カスタム費用項目名" onCommit={(next) => update("customItemName", next.trim())} /></strong>

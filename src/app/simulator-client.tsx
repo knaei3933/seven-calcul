@@ -1043,8 +1043,8 @@ const parameterGroups = [
     fields: [
       { key: "bulkLossRate", label: "バルクロス率 (%)", value: (params: CostParameters) => formatNumber(Number(params.bulkLossRate) * 100, 3) },
       { key: "fillTestRuns", label: "テスト充填回数 (回)", value: (params: CostParameters) => params.fillTestRuns },
-      { key: "hopperInitialChargeMl", label: "ホッパ初期投入 (ml)", value: (params: CostParameters) => params.hopperInitialChargeMl },
-      { key: "pressureInitialChargeMl", label: "加圧初期投入 (ml)", value: (params: CostParameters) => params.pressureInitialChargeMl },
+      { key: "hopperInitialChargeMl", label: "ホッパ初期投入 (g・比重1)", value: (params: CostParameters) => params.hopperInitialChargeMl },
+      { key: "pressureInitialChargeMl", label: "加圧初期投入 (g・比重1)", value: (params: CostParameters) => params.pressureInitialChargeMl },
     ] as const,
   },
 ];
@@ -1073,7 +1073,7 @@ export default function QuotationPage({
     chamberLiquidsEnabled: false,
     skuCount: "1",
     skus: [
-      { name: "", bulkName: "", bulkUnitPrice: "0", quantity: "10000", fillMl: "3", colorCount: "4", chamberNames: [] as string[] },
+      { name: "", bulkName: "充填物1", bulkUnitPrice: "0", quantity: "10000", fillMl: "3", colorCount: "4", chamberNames: [] as string[] },
     ],
   });
   const [parameters, setParameters] = useState<CostParameters>(defaultParameters);
@@ -1212,7 +1212,8 @@ export default function QuotationPage({
     [activePrintingMethod, effectiveMargin],
   );
   const skuCount = Number(form.skuCount);
-  const skuInputsReady = Number.isInteger(skuCount) && skuCount > 0;
+  const skuInputsReady = Number.isInteger(skuCount) && skuCount > 0
+    && form.skus.every((sku) => Boolean((sku.bulkName || sku.name).trim()));
   const skuQuantitySum = form.skus.reduce((total, sku) => total + (isNumericInput(sku.quantity) ? Number(sku.quantity) : 0), 0);
   const skuQuantitiesValid = form.skus.length === skuCount
     && form.skus.every((sku) => isPositiveDecimalInput(sku.quantity) && Number.isInteger(Number(sku.quantity))
@@ -1248,7 +1249,7 @@ export default function QuotationPage({
     productionSpeedPerMinute: effectiveProductionSpeedInput,
   }), [parameters, effectiveProductionSpeedInput]);
   const skuDisplayName = useCallback((index: number) => (
-    form.skus[index]?.name.trim() || `充填物${index + 1}`
+    (form.skus[index]?.bulkName || form.skus[index]?.name || "").trim() || `充填物${index + 1}`
   ), [form.skus]);
   const normalizedGravureParameters = normalizeGravureParameters(gravureParameters);
   const positive = customDimensionsValid
@@ -1406,7 +1407,7 @@ export default function QuotationPage({
       prodMultiplier: effectiveSize.prodMultiplier,
       colorCount: Math.max(...form.skus.map((sku) => Number(sku.colorCount) || 0)),
       skus: (skuOverride ?? (form.skus.map((sku) => ({
-        name: sku.name,
+        name: sku.bulkName || sku.name,
         quantity: sku.quantity,
         fillMl: sku.fillMl,
         colorCount: sku.colorCount,
@@ -1597,7 +1598,7 @@ export default function QuotationPage({
             ? D(activeResult.film.orderLengthM).times(quantity.div(totalAdjustedQuantity))
             : D(activeResult.film.orderLengthM);
         return {
-          name: sku.name,
+          name: sku.bulkName || sku.name,
           quantity: quantity.toString(),
           fillMl: sku.fillMl,
           colorCount: sku.colorCount,
@@ -1659,7 +1660,7 @@ export default function QuotationPage({
     });
     if (serverResult.originalResult.audit.resultJsonSha256 !== serverResult.result.audit.resultJsonSha256) {
       writeChecklistSnapshot(serverResult.originalResult, form.skus.map((sku, index) => ({
-        name: sku.name,
+        name: sku.bulkName || sku.name,
         quantity: restoredSkuQuantities[index] ?? restoredQuantity,
         fillMl: sku.fillMl,
         colorCount: sku.colorCount,
@@ -1803,7 +1804,7 @@ export default function QuotationPage({
           })),
         }));
         writeChecklistSnapshot(selectedResult, refreshedSelectedCandidate.adjustedSkuQuantities.map((quantity, index) => ({
-          name: form.skus[index]?.name ?? `充填物${index + 1}`,
+          name: form.skus[index]?.bulkName || form.skus[index]?.name || `充填物${index + 1}`,
           quantity,
           fillMl: form.skus[index]?.fillMl ?? "0",
           colorCount: form.skus[index]?.colorCount ?? "0",
@@ -2131,7 +2132,7 @@ export default function QuotationPage({
         ))
         : quotationDraftResult.film.skuCosts[index]?.orderLengthM ?? quotationDraftResult.film.orderLengthM;
       return {
-        name: sku.name,
+        name: sku.bulkName || sku.name,
         quantity: quantity.toString(),
         fillMl: sku.fillMl,
         colorCount: sku.colorCount,
@@ -2149,7 +2150,7 @@ export default function QuotationPage({
           widthMm: form.widthMm,
           lengthMm: form.lengthMm,
           connected: form.connected,
-          skuNames: form.skus.map((sku, index) => sku.name.trim() || `充填物${index + 1}`),
+          skuNames: form.skus.map((sku, index) => (sku.bulkName || sku.name).trim() || `充填物${index + 1}`),
           targetMargin: effectiveMargin,
           printingMethod: quotationDraftResult.printingMethod,
           filmComposition: "PET12+AL7+PET12+LLDPE50",
@@ -2268,7 +2269,7 @@ export default function QuotationPage({
       sessionStorage.setItem(
         QUOTATION_DRAFT_KEY,
         JSON.stringify(buildRedactedQuotationDraft(redactedCalculation.projection, {
-          productSummary: form.skus.map((sku) => sku.name.trim() || "充填物").join(" / "),
+          productSummary: form.skus.map((sku) => (sku.bulkName || sku.name).trim() || "充填物").join(" / "),
           sizeSummary: `${form.widthMm}×${form.lengthMm}mm / ${form.connected}連`,
           targetMargin: effectiveMargin,
         })),
@@ -2437,7 +2438,7 @@ export default function QuotationPage({
               <Field label="発注数量 (枚)" htmlFor="quantity"><input id="quantity" inputMode="numeric" value={form.quantity} onChange={(e) => patchForm({ quantity: e.target.value, skus: redistributeSkus(form.skus, e.target.value) })} /></Field>
               <div className="field">
                 <span>充填量（数量加重平均）</span>
-                <p className="effective-speed" data-testid="avg-fill">{formatNumber(weightedAvgFill)} ml/室</p>
+                <p className="effective-speed" data-testid="avg-fill">{formatNumber(weightedAvgFill)} g/室（比重1で換算）</p>
                 <p className="help">充填量はSKUごとに設定します。ここでは平均値を表示します。</p>
               </div>
             </div>
@@ -2448,11 +2449,8 @@ export default function QuotationPage({
                 {form.skus.map((sku, index) => (
                   <fieldset className="sku-card" key={index} data-testid={`sku-card-${index}`}>
                     <legend>SKU-{index + 1}</legend>
-                    <Field label={`製品名（未入力時 ${skuDisplayName(index)}）`} htmlFor={`sku-name-${index}`}>
-                      <input id={`sku-name-${index}`} data-testid={`sku-name-${index}`} placeholder={`充填物${index + 1}`} value={sku.name} onChange={(event) => setForm((old) => ({ ...old, skus: old.skus.map((value, i) => (i === index ? { ...value, name: event.target.value } : value)) }))} />
-                    </Field>
                     <div className="sku-card-grid">
-                      <Field label="バルク（液）名" htmlFor={`sku-bulk-name-${index}`}>
+                      <Field label="バルク名 ★" htmlFor={`sku-bulk-name-${index}`}>
                         <input
                           id={`sku-bulk-name-${index}`}
                           data-testid={`sku-bulk-name-${index}`}
@@ -2503,7 +2501,7 @@ export default function QuotationPage({
                           onChange={(event) => setForm((old) => ({ ...old, skus: old.skus.map((value, i) => (i === index ? { ...value, quantity: event.target.value } : value)) }))}
                         />
                       </Field>
-                      <Field label="充填量 (ml/室)" htmlFor={`sku-fill-${index}`}>
+                      <Field label="充填量 (g/室・比重1)" htmlFor={`sku-fill-${index}`}>
                         <input
                           id={`sku-fill-${index}`}
                           data-testid={`sku-fill-${index}`}
@@ -2529,7 +2527,7 @@ export default function QuotationPage({
                   </fieldset>
                 ))}
               </div>
-              <p className="help">SKUごとに製品名・発注枚数・充填量・色数を設定できます。発注枚数の合計が発注数量（{formatNumber(form.quantity)}枚）と一致する必要があります。SKU数を変更すると均等割りします（製品名 未入力時は 充填物1, 2, 3…）。</p>
+              <p className="help">SKUごとにバルク名・発注枚数・充填量・色数を設定できます。発注枚数の合計が発注数量（{formatNumber(form.quantity)}枚）と一致する必要があります。充填量のgは比重1で換算します。</p>
               {!skuQuantitiesValid ? <p className="error" role="alert" data-testid="sku-sum-error">SKU合計 {formatNumber(skuQuantitySum)} 枚 ≠ 発注数量 {formatNumber(form.quantity)} 枚。各SKUの発注枚数を調整してください。</p> : null}
             </div>
             <fieldset className="field" id="connected"><legend>連結形式</legend><div className="radio-cards">{(["1", "2", "3", "4"] as const).map((value) => <label key={value}><input type="radio" name="connected" value={value} checked={form.connected === value} onChange={() => setForm((old) => {
@@ -2545,8 +2543,8 @@ export default function QuotationPage({
               })) };
             })} aria-label={`${value}連`} />{value}連</label>)}</div>
               <p className="help" data-testid="total-fill">{chamberConfigActive
-                ? `1枚あたり総充填量＝${form.chambers.map((chamber, index) => `${index + 1}室 ${formatNumber(Number(chamber.fill) || 0)}ml`).join("＋")}＝${formatNumber(chamberTotalFill, 3)} ml`
-                : `1枚あたり総充填量（平均）＝${formatNumber(weightedAvgFill)}ml × ${form.connected}＝${formatNumber(weightedAvgFill * Number(form.connected), 3)} ml`}</p>
+                ? `1枚あたり総充填量＝${form.chambers.map((chamber, index) => `${index + 1}室 ${formatNumber(Number(chamber.fill) || 0)}g`).join("＋")}＝${formatNumber(chamberTotalFill, 3)} g（比重1で換算）`
+                : `1枚あたり総充填量（平均）＝${formatNumber(weightedAvgFill)}g × ${form.connected}＝${formatNumber(weightedAvgFill * Number(form.connected), 3)} g（比重1で換算）`}</p>
               {totalChambers !== null && bulkUsagePreview !== null ? (
                 <p className="help" data-testid="connected-preview">総室数＝{formatNumber(form.quantity)}枚×{form.connected}＝{formatNumber(totalChambers)} 室 ／ バルク使用量（概算）＝{formatNumber(bulkUsagePreview)} g ／ 実効生産速度＝{formatNumber(effectiveProductionSpeedPerMinute)} 枚/分（{formatNumber(effectiveProductionSpeed)} 枚/h）</p>
               ) : null}
@@ -2595,8 +2593,8 @@ export default function QuotationPage({
                         {liquidMaster.map((liquid) => <option key={liquid.id} value={liquid.id}>{liquid.name}（{formatNumber(liquid.unitPriceYen)}円/g）</option>)}
                       </select>
                       <input aria-label={`${index + 1}室の液体名`} placeholder={`液体${index + 1}`} value={chamber.name} onChange={(event) => setForm((old) => ({ ...old, chambers: old.chambers.map((item, i) => i === index ? { ...item, name: event.target.value } : item) }))} />
-                      <input aria-label={`${index + 1}室の充填量 ml`} inputMode="decimal" value={chamber.fill} onChange={(event) => setForm((old) => ({ ...old, chambers: old.chambers.map((item, i) => i === index ? { ...item, fill: event.target.value } : item) }))} />
-                      <span className="unit">ml/室</span>
+                      <input aria-label={`${index + 1}室の充填量 g`} inputMode="decimal" value={chamber.fill} onChange={(event) => setForm((old) => ({ ...old, chambers: old.chambers.map((item, i) => i === index ? { ...item, fill: event.target.value } : item) }))} />
+                      <span className="unit">g/室・比重1</span>
                       <input aria-label={`${index + 1}室のバルク単価 円/g`} inputMode="decimal" value={chamber.price} onChange={(event) => setForm((old) => ({ ...old, chambers: old.chambers.map((item, i) => i === index ? { ...item, price: event.target.value } : item) }))} />
                       <span className="unit">円/g</span>
                     </div>
@@ -2633,7 +2631,7 @@ export default function QuotationPage({
                 </div>
               ) : null}
             </fieldset>
-            <Field label="充填方式" htmlFor="method"><select id="method" value={form.method} onChange={(e) => set("method", e.target.value as "hopper" | "pressure")}><option value="hopper">ホッパ充填（初期2,000ml）</option><option value="pressure">加圧充填（初期8,000ml）</option></select></Field>
+            <Field label="充填方式" htmlFor="method"><select id="method" value={form.method} onChange={(e) => set("method", e.target.value as "hopper" | "pressure")}><option value="hopper">ホッパ充填（初期2,000g・比重1）</option><option value="pressure">加圧充填（初期8,000g・比重1）</option></select></Field>
             <div className="field-row">
               <Field label="1回の充填列数 (列)" htmlFor="lanes">
                 <input id="lanes" inputMode="numeric" aria-describedby="lanes-help" value={form.lanes} onChange={(e) => set("lanes", e.target.value)} />
@@ -2651,8 +2649,8 @@ export default function QuotationPage({
                   onChange={(e) => setParameter("productionSpeedPerMinute", e.target.value, "value")}
                 />
                 <p className="help" id="production-speed-help">
-                  {productionSpeedManual ? "手動入力中。" : `充填量 ${formatNumber(weightedAvgFill > 0 ? weightedAvgFill : 3)}ml の基準値を自動適用中。`}
-                  ルール：1〜2ml=120枚/分、3〜4ml=100枚/分、4.1ml以上=80枚/分。マウスウォッシュ用 40×145 は60枚/分。
+                  {productionSpeedManual ? "手動入力中。" : `充填量 ${formatNumber(weightedAvgFill > 0 ? weightedAvgFill : 3)}g の基準値を自動適用中。`}
+                  ルール：1〜2g=120枚/分、3〜4g=100枚/分、4.1g以上=80枚/分。マウスウォッシュ用 40×145 は60枚/分。
                   {productionSpeedManual ? (
                     <button className="button secondary small" type="button" onClick={() => { setProductionSpeedManual(false); setParameters((old) => ({ ...old, productionSpeedPerMinute: formatNumber(recommendedProductionSpeed, 0) })); }}>充填量基準速度に戻す</button>
                   ) : null}
@@ -3118,7 +3116,7 @@ export default function QuotationPage({
                 </div>
                 {resultShown.film.skuCosts.length > 1 ? (
                   <table className="table"><caption className="help">SKU別フィルム発注内訳</caption><thead><tr><th scope="col">SKU / 製品名</th><th scope="col">発注枚数</th><th scope="col">充填量</th><th scope="col">色数</th><th scope="col">生産</th><th scope="col">必要</th><th scope="col">発注</th><th scope="col">フィルム費</th></tr></thead><tbody>
-                    {resultShown.film.skuCosts.map((sku, index) => <tr key={index}><td>{sku.skuCode}<br /><span className="help">{sku.name}</span></td><td>{sku.quantity ? `${formatNumber(sku.quantity)} 枚` : "-"}</td><td>{sku.fillMlPerChamber ? `${formatNumber(sku.fillMlPerChamber)}ml` : "-"}</td><td>{sku.colorCount || sku.colorCount === "0" ? `${formatNumber(sku.colorCount)}色` : "-"}</td><td>{sku.webWidthMm ? `${sku.webWidthMm}mm×${sku.multiplier}` : "-"}</td><td>{formatNumber(sku.requiredLengthM)}m</td><td>{formatNumber(sku.orderLengthM)}m</td><td>{formatCurrency(displayAmount(sku.filmCost))}</td></tr>)}
+                    {resultShown.film.skuCosts.map((sku, index) => <tr key={index}><td>{sku.skuCode}<br /><span className="help">{(form.skus[index]?.bulkName || form.skus[index]?.name || sku.name).trim()}</span></td><td>{sku.quantity ? `${formatNumber(sku.quantity)} 枚` : "-"}</td><td>{sku.fillMlPerChamber ? `${formatNumber(sku.fillMlPerChamber)}g（比重1）` : "-"}</td><td>{sku.colorCount || sku.colorCount === "0" ? `${formatNumber(sku.colorCount)}色` : "-"}</td><td>{sku.webWidthMm ? `${sku.webWidthMm}mm×${sku.multiplier}` : "-"}</td><td>{formatNumber(sku.requiredLengthM)}m</td><td>{formatNumber(sku.orderLengthM)}m</td><td>{formatCurrency(displayAmount(sku.filmCost))}</td></tr>)}
                   </tbody></table>
                 ) : null}
                 <p className="help">検算差額：{formatCurrency(resultShown.audit.componentReconciliationDifference)}（内訳合計と総原価の整合確認）</p>
@@ -3148,15 +3146,15 @@ export default function QuotationPage({
                     <table className="table formula-vars"><tbody>
                       <tr><th scope="row">発注枚数</th><td>{resultShown ? formatNumber(resultShown.quantity) : formatNumber(form.quantity)} 枚</td><td>連結したあとのパウチ1個を「1枚」として数えた発注数です。</td></tr>
                       <tr><th scope="row">連結形式</th><td>{form.connected} 連</td><td>パウチ1個の中にある室（区画）の数です。室数は「発注枚数 × 連結数」で計算します。</td></tr>
-                      <tr><th scope="row">充填量</th><td>SKU別設定（平均 {resultShown ? formatNumber(resultShown.fillMlPerChamber) : formatNumber(weightedAvgFill)} ml/室）</td><td>1室に入れる液体材料の量です。SKUごとに変えられます。使用量の計算には、発注枚数で重みづけした平均値を使います。</td></tr>
+                      <tr><th scope="row">充填量</th><td>SKU別設定（平均 {resultShown ? formatNumber(resultShown.fillMlPerChamber) : formatNumber(weightedAvgFill)} g/室・比重1）</td><td>1室に入れる液体材料の量です。SKUごとに変えられます。使用量の計算には、発注枚数で重みづけした平均値を使います。</td></tr>
                       <tr><th scope="row">充填列数</th><td>{form.lanes} 列</td><td>1回に同時に充填できる列の数です。試験充填の量を計算するときにも使います。</td></tr>
                       <tr><th scope="row">テスト充填回数</th><td>{formatNumber(parameters.fillTestRuns)} 回</td><td>ロットを始める前に行う試験充填の回数です。実際の生産枚数には数えません。</td></tr>
-                      <tr><th scope="row">初期投入量</th><td>{form.method === "hopper" ? formatNumber(parameters.hopperInitialChargeMl) : formatNumber(parameters.pressureInitialChargeMl)} ml</td><td>{form.method === "hopper" ? "ホッパ充填のラインに、生産前に投入しておく液体の量です。" : "加圧充填のラインに、生産前に投入しておく液体の量です。"}</td></tr>
+                      <tr><th scope="row">初期投入量</th><td>{form.method === "hopper" ? formatNumber(parameters.hopperInitialChargeMl) : formatNumber(parameters.pressureInitialChargeMl)} g（比重1）</td><td>{form.method === "hopper" ? "ホッパ充填のラインに、生産前に投入しておく液体の量です。" : "加圧充填のラインに、生産前に投入しておく液体の量です。"}</td></tr>
                       <tr><th scope="row">バルクロス率</th><td>{formatNumber(Number(parameters.bulkLossRate) * 100, 3)}%</td><td>充填作業で出る液体材料のロスの割合です。</td></tr>
                       <tr><th scope="row">バルク単価</th><td>{formatCurrency(displayAmount(form.bulkPrice))} /g</td><td>液体材料1gあたりの仕入れ価格です。</td></tr>
                     </tbody></table>
                     <p>室数＝発注枚数×{form.connected}</p>
-                    <p>テスト充填＝{formatNumber(parameters.fillTestRuns)}回×{form.lanes}列×平均充填量{formatNumber(weightedAvgFill)}ml</p>
+                    <p>テスト充填＝{formatNumber(parameters.fillTestRuns)}回×{form.lanes}列×平均充填量{formatNumber(weightedAvgFill)}g（比重1で換算）</p>
                     <p>バルク使用量＝（すべてのSKUの充填分を合計）×(1＋{formatNumber(Number(parameters.bulkLossRate) * 100, 3)}%)＋初期投入量＋試験充填量。1SKUの充填分は「発注枚数×{form.connected}室×そのSKUの充填量」で計算します。</p>
                   </div>
                   <div className="formula-group">
@@ -3164,7 +3162,7 @@ export default function QuotationPage({
                     <table className="table formula-vars"><tbody>
                       <tr><th scope="row">人件費</th><td>{formatCurrency(displayAmount(parameters.laborPerHour))} /時間</td><td>生産と検品の両方にかかる人件費の単価です。それぞれの工程にかかる時間に応じて、1枚あたりに割り当てます。</td></tr>
                       <tr><th scope="row">機械チャージ</th><td>{formatCurrency(displayAmount(parameters.machineChargePerHour))} /時間</td><td>充填機を1時間動かすための単価です。年間の減価償却費と電気代を年間稼働時間で割って計算します。生産時間に応じた1枚あたりの費用と、段取り・清掃時間の固定費の両方に使います。</td></tr>
-                      <tr><th scope="row">生産速度</th><td>{formatNumber(effectiveParameters.productionSpeedPerMinute)} 枚/分（1連基準・時給換算 {formatNumber(Number(effectiveParameters.productionSpeedPerMinute) * 60)} 枚/h）</td><td>1分あたりに作れる1連パウチの枚数です。充填量基準の初期値は、1〜2ml=120、3〜4ml=100、4.1ml以上=80です。マウスウォッシュ用 40×145 は60です。手動入力でいつでも上書きできます。</td></tr>
+                      <tr><th scope="row">生産速度</th><td>{formatNumber(effectiveParameters.productionSpeedPerMinute)} 枚/分（1連基準・時給換算 {formatNumber(Number(effectiveParameters.productionSpeedPerMinute) * 60)} 枚/h）</td><td>1分あたりに作れる1連パウチの枚数です。充填量基準の初期値は、1〜2g=120、3〜4g=100、4.1g以上=80です。マウスウォッシュ用 40×145 は60です。手動入力でいつでも上書きできます。</td></tr>
                       <tr><th scope="row">稼働生産数</th><td>{resultShown ? formatNumber(resultShown.productionRunQuantity) : "-"} 枚</td><td>「発注枚数 ÷ (1−ロス率)」で計算します。ロス分のパウチも実際には機械へ流すため、生産時間はこの数で計算します。</td></tr>
                       <tr><th scope="row">実効生産速度</th><td>{resultShown ? `${formatNumber(Number(resultShown.effectiveProductionSpeed) / 60)} 枚/分（${formatNumber(resultShown.effectiveProductionSpeed)} 枚/h）` : "-"}</td><td>「基準速度×60×連結別係数」で計算します（1連=×1／2連=×1/2／3連・4連=×1/4）。機械は3列でも4列でも1回に1個の製品しか作れないため、3連と4連の実効速度は同じです。</td></tr>
                       <tr><th scope="row">検品速度</th><td>{formatNumber(parameters.inspectionSpeed)} 枚/h</td><td>検品にかかる人件費を1枚あたりに割り当てるときの分母です。</td></tr>
@@ -3418,7 +3416,7 @@ function resizeSkus(form: {
   const template = form.skus[0];
   return Array.from({ length: count }, (_, index) => form.skus[index] ?? {
     name: "",
-    bulkName: template?.bulkName ?? "",
+    bulkName: template?.bulkName || `充填物${index + 1}`,
     bulkUnitPrice: template?.bulkUnitPrice ?? form.bulkPrice,
     quantity: quantities[index] ?? template?.quantity ?? "",
     fillMl: template?.fillMl ?? "3",

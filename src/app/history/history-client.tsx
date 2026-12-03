@@ -1244,7 +1244,7 @@ function QuotationDetailModal({
                     <div><dt>フィルム仕様</dt><dd>{filmQuotation.filmComposition}／{filmQuotation.printingMethodLabel}／{filmQuotation.colorCountLabel}</dd></div>
                     {calculationChecklistSnapshot ? (
                       <>
-                        <div><dt>充填量</dt><dd>{formatNumber(Number(calculationChecklistSnapshot.fillMlPerChamber))}ml/室 × {calculationChecklistSnapshot.connectedChambers}室 ＝ {formatNumber(Number(calculationChecklistSnapshot.totalFillMlPerPouch))}ml/枚</dd></div>
+                        <div><dt>充填量</dt><dd>{formatNumber(Number(calculationChecklistSnapshot.fillMlPerChamber))}g/室 × {calculationChecklistSnapshot.connectedChambers}室 ＝ {formatNumber(Number(calculationChecklistSnapshot.totalFillMlPerPouch))}g/枚（比重1で換算）</dd></div>
                         <div><dt>パウチ数量</dt><dd>{Number(filmQuotation.quantity).toLocaleString("ja-JP")} 枚（総室数 {Number(D(filmQuotation.quantity).times(calculationChecklistSnapshot?.connectedChambers ?? 1)).toLocaleString("ja-JP")} 室）</dd></div>
                       </>
                     ) : null}

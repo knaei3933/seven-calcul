@@ -3197,7 +3197,7 @@ function SampleBulkPanel({ order }: { order: FilmOrderView }) {
           この工程は見積ステージへ移動しました。見積履歴の「サンプルバルク」タブで確認してください。
         </p>
         <dl>
-          <div><dt>参考（本生産用バルク量）</dt><dd>{bulk.productionBulkUsageMl ? `${Number(bulk.productionBulkUsageMl).toLocaleString("ja-JP")}ml` : "-"}</dd></div>
+          <div><dt>参考（本生産用バルク量）</dt><dd>{bulk.productionBulkUsageMl ? `${Number(bulk.productionBulkUsageMl).toLocaleString("ja-JP")}g（比重1で換算）` : "-"}</dd></div>
           <div><dt>履歴ステータス</dt><dd>{sampleBulkStatusLabels[bulk.status]}</dd></div>
         </dl>
         <p className="help">

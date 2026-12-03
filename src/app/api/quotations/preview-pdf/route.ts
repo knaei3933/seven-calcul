@@ -3,6 +3,7 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/api-auth";
+import { measureQuoteOverflowInPage } from "@/lib/quote-overflow";
 import type { Browser } from "playwright-core";
 
 export const runtime = "nodejs";
@@ -18,8 +19,9 @@ class PreviewConfigurationError extends Error {}
 
 class PreviewBusyError extends Error {}
 
-const ALLOWED_FIT_SCALE_RANGE = { min: 0.65, max: 1 } as const;
+const ALLOWED_FIT_SCALE_RANGE = { min: 0.82, max: 1 } as const;
 const A4_HEIGHT_PX = 1123;
+const A4_WIDTH_PX = 794;
 const MAX_REQUEST_BYTES = 5_000_000;
 const OVERFLOW_MESSAGE = "見積書の内容がA4 1ページに収まりません。SKU数・品名・説明文・備考を短くしてください。";
 const PREVIEW_PAGE_TIMEOUT_MS = 10_000;
@@ -236,6 +238,7 @@ export async function POST(request: Request): Promise<Response> {
       }
       body { font-family: "Noto Sans JP", "NotoSansJP", sans-serif !important; }
       .a4-sheet { font-family: "Noto Sans JP", "NotoSansJP", sans-serif !important; font-variant-numeric: tabular-nums !important; }
+      .terms .notes .sheet-editable { white-space: normal !important; }
       @media print {
         .price-highlight { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
       }
@@ -251,24 +254,21 @@ export async function POST(request: Request): Promise<Response> {
       deadline,
     );
     let fitScale = requestedScale;
-    let overflow = { ratio: Number.POSITIVE_INFINITY, measured: 0, hasSheet: false, hasFit: false };
+    let overflow: ReturnType<typeof measureQuoteOverflowInPage> = {
+      ratio: Number.POSITIVE_INFINITY,
+      measuredHeight: 0,
+      measuredWidth: 0,
+      hasSheet: false,
+      hasFit: false,
+      bottomOverflow: false,
+      rightOverflow: false,
+    };
     for (let attempt = 0; attempt < 8; attempt += 1) {
       await withTimeout(page.evaluate((scale) => {
         document.querySelector<HTMLElement>(".quote-a4-fit")
           ?.style.setProperty("--quote-a4-fit-scale", String(scale));
       }, fitScale), "set fit scale", PREVIEW_OPERATION_TIMEOUT_MS, deadline);
-      overflow = await withTimeout(page.evaluate((budget) => {
-        const fit = document.querySelector<HTMLElement>(".quote-a4-fit");
-        const sheet = document.querySelector<HTMLElement>(".a4-sheet");
-        const measured = fit?.getBoundingClientRect().height ?? 0;
-        const sheetHeight = sheet?.getBoundingClientRect().height ?? 0;
-        return {
-          ratio: Math.max(measured / budget, sheetHeight / (budget + 4)),
-          measured,
-          hasSheet: Boolean(sheet),
-          hasFit: Boolean(fit),
-        };
-      }, A4_HEIGHT_PX), "measure A4 fit", PREVIEW_OPERATION_TIMEOUT_MS, deadline);
+      overflow = await withTimeout(page.evaluate(measureQuoteOverflowInPage, { budgetHeightPx: A4_HEIGHT_PX, budgetWidthPx: A4_WIDTH_PX }), "measure A4 fit", PREVIEW_OPERATION_TIMEOUT_MS, deadline);
       if (overflow.ratio <= 1) break;
       const nextScale = fitScale * (1 / Math.min(overflow.ratio, 1.12)) * 0.985;
       if (nextScale < ALLOWED_FIT_SCALE_RANGE.min) break;
@@ -277,7 +277,9 @@ export async function POST(request: Request): Promise<Response> {
     if (!overflow.hasSheet || !overflow.hasFit || overflow.ratio > 1) {
       return NextResponse.json({
         error: "quotation_pdf_overflow",
-        message: `${OVERFLOW_MESSAGE}（内容高さ ${Math.ceil(overflow.measured)}px / A4 ${A4_HEIGHT_PX}px）`,
+        message: overflow.rightOverflow
+          ? `${OVERFLOW_MESSAGE}（内容幅 ${Math.ceil(overflow.measuredWidth)}px / A4幅 ${A4_WIDTH_PX}px）`
+          : `${OVERFLOW_MESSAGE}（内容高さ ${Math.ceil(overflow.measuredHeight)}px / A4 ${A4_HEIGHT_PX}px）`,
       }, { status: 422 });
     }
 

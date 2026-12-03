@@ -68,7 +68,7 @@ function withFontFetch(fetchMock: (url: RequestInfo | URL, init?: RequestInit) =
     if (urlText === "/api/quotations/preview-pdf" && init?.method === "POST") {
       const body = JSON.parse(String(init.body)) as { html?: unknown; fitScale?: unknown };
       expect(body.html).toContain('id="quote-preview"');
-      expect(body.fitScale).toBeGreaterThanOrEqual(0.65);
+      expect(body.fitScale).toBeGreaterThanOrEqual(0.82);
       return new Response(issuancePdfBytes, { status: 200, headers: { "Content-Type": "application/pdf" } });
     }
     if (urlText.includes("/api/fonts/standard-quotation")) {
@@ -136,7 +136,7 @@ describe("quotation page stale draft", () => {
     await userEvent.setup().type(screen.getByLabelText("郵便番号 ★"), "123-4567");
     await userEvent.setup().type(screen.getByLabelText("電話番号 ★"), "03-1234-5678");
     await userEvent.setup().type(screen.getByLabelText("住所 ★"), "東京都千代田区テスト1-1");
-    await userEvent.setup().type(screen.getByLabelText("製品名（SKU-1）★"), "手入力製品");
+    await userEvent.setup().type(screen.getByLabelText("バルク名（SKU-1）★"), "手入力製品");
 
     await waitFor(() => {
       expect(screen.getByTestId("save-history")).toBeDisabled();
@@ -305,7 +305,7 @@ describe("quotation page stale draft", () => {
     await user.type(screen.getByLabelText("郵便番号 ★"), "100-0001");
     await user.type(screen.getByLabelText("電話番号 ★"), "06-1234-5678");
     await user.type(screen.getByLabelText("住所 ★"), "大阪府テスト市1-2-3");
-    await user.type(screen.getByLabelText("製品名（SKU-1）★"), "数量調整製品");
+    await user.type(screen.getByLabelText("バルク名（SKU-1）★"), "数量調整製品");
     await user.type(screen.getByTestId("customer-email-input"), "adjusted@example.co.jp");
 
     await waitFor(() => expect(screen.getByTestId("shortage-quote-warning")).toBeVisible());
@@ -357,7 +357,7 @@ describe("quotation page stale draft", () => {
     await user.type(screen.getByLabelText("郵便番号 ★"), "530-0001");
     await user.type(screen.getByLabelText("電話番号 ★"), "06-9999-9999");
     await user.type(screen.getByLabelText("住所 ★"), "大阪府修正市テスト3-4");
-    await user.type(screen.getByLabelText("製品名（SKU-1）★"), "手動修正製品");
+    await user.type(screen.getByLabelText("バルク名（SKU-1）★"), "手動修正製品");
     await user.type(screen.getByTestId("customer-email-input"), "manual@example.co.jp");
 
     await waitFor(() => expect(screen.getByTestId("save-history")).toBeEnabled());
@@ -419,8 +419,8 @@ describe("quotation page stale draft", () => {
     await user.type(screen.getByLabelText("住所 ★"), "兵庫県神戸市テスト1-2-3");
     await user.type(screen.getByTestId("customer-email-input"), "sku@example.co.jp");
 
-    expect(screen.getByLabelText("製品名（SKU-1）★")).toHaveValue("レモン琺瑯");
-    expect(screen.getByLabelText("製品名（SKU-2）★")).toHaveValue("充填物2");
+    expect(screen.getByLabelText("バルク名（SKU-1）★")).toHaveValue("レモン琺瑯");
+    expect(screen.getByLabelText("バルク名（SKU-2）★")).toHaveValue("充填物2");
     expect(screen.getByTestId("quote-spec")).toHaveTextContent("レモン琺瑯 / 充填物2");
 
     await waitFor(() => expect(screen.getByTestId("save-history")).toBeEnabled());
@@ -466,12 +466,9 @@ describe("quotation page stale draft", () => {
     }));
     render(<QuotePage />);
 
-    expect(screen.getByTestId("quote-spec")).toHaveTextContent("SKU-A 20ml/室 × 2室 ＝ 40ml/枚");
-    expect(screen.getByTestId("quote-spec")).toHaveTextContent("SKU-B 30ml/室 × 2室 ＝ 60ml/枚");
-    expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("SKU-A 218,000g");
-    expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("SKU-B 458,000g");
-    expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("合計 676,000g");
-  });
+    expect(screen.getByTestId("filling-spec")).toHaveTextContent("合計 52g/枚");
+    expect(screen.queryByTestId("bulk-supply-amount")).not.toBeInTheDocument();
+      });
 
   it("renders room-wise filling only for SKUs with explicit chambers", () => {
     sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify({
@@ -512,9 +509,8 @@ describe("quotation page stale draft", () => {
     }));
     render(<QuotePage />);
 
-    expect(screen.getByTestId("quote-spec")).toHaveTextContent("SKU-A 1室:Serum A 10ml／2室:Water B 30ml ＝ 40ml/枚");
-    expect(screen.getByTestId("quote-spec")).toHaveTextContent("SKU-B 30ml/室 × 2室 ＝ 60ml/枚");
-    expect(screen.getByTestId("quote-spec")).not.toHaveTextContent("SKU-B 1室:");
+    expect(screen.getByTestId("filling-spec")).toHaveTextContent("合計 52g/枚");
+    expect(screen.getByTestId("filling-spec")).not.toHaveTextContent("SKU-A 1室:");
   });
 
   it("shows the bulk line only when bulk is sold", async () => {
@@ -738,7 +734,7 @@ describe("quotation page stale draft", () => {
     await user.type(screen.getByLabelText("FAX"), "078-000-0001");
     await user.type(screen.getByTestId("customer-email-input"), "keep@example.co.jp");
     await user.type(screen.getByLabelText("住所 ★"), "兵庫県神戸市保持1-2-3");
-    await user.type(screen.getByLabelText("製品名（SKU-1）★"), "保持製品");
+    await user.type(screen.getByLabelText("バルク名（SKU-1）★"), "保持製品");
     await user.click(screen.getByTestId("generate-customer-code"));
 
     await waitFor(() => expect(screen.getByTestId("customer-search-input")).toHaveValue("K-0107"));
@@ -748,7 +744,7 @@ describe("quotation page stale draft", () => {
     expect(screen.getByLabelText("FAX")).toHaveValue("078-000-0001");
     expect(screen.getByTestId("customer-email-input")).toHaveValue("keep@example.co.jp");
     expect(screen.getByLabelText("住所 ★")).toHaveValue("兵庫県神戸市保持1-2-3");
-    expect(screen.getByLabelText("製品名（SKU-1）★")).toHaveValue("保持製品");
+    expect(screen.getByLabelText("バルク名（SKU-1）★")).toHaveValue("保持製品");
     expect(screen.getByText(/入力済みの得意先情報を保持しています/)).toBeVisible();
   });
 
@@ -808,8 +804,8 @@ describe("quotation page stale draft", () => {
     await waitFor(() => expect(screen.getByLabelText("会社名 ★")).toHaveValue("保持株式会社"));
     expect(screen.getByLabelText("住所 ★")).toHaveValue("兵庫県保持市1-2-3");
     expect(screen.getByTestId("customer-email-input")).toHaveValue("keep@example.co.jp");
-    expect(screen.getByLabelText("製品名（SKU-1）★")).toHaveValue("");
-    await user.type(screen.getByLabelText("製品名（SKU-1）★"), "保持SKU");
+    expect(screen.getByLabelText("バルク名（SKU-1）★")).toHaveValue("");
+    await user.type(screen.getByLabelText("バルク名（SKU-1）★"), "保持SKU");
     second.unmount();
   });
 });

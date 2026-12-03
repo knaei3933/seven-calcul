@@ -21,23 +21,23 @@ describe("quotation UI", () => {
     await user.click(screen.getByRole("radio", { name: "2連" }));
     // 기본은 OFF: SKU 충진량을 전 실에 적용(실 편집기 미표시).
     expect(screen.queryByTestId("chamber-editor")).not.toBeInTheDocument();
-    expect(screen.getByTestId("total-fill")).toHaveTextContent("1枚あたり総充填量（平均）＝3ml × 2＝6 ml");
+    expect(screen.getByTestId("total-fill")).toHaveTextContent("1枚あたり総充填量（平均）＝3g × 2＝6 g（比重1で換算）");
     await user.click(screen.getByRole("checkbox", { name: /室ごとに異なる液体を設定/ }));
     const editor = await screen.findByTestId("chamber-editor");
     expect(editor).toBeVisible();
     // 실별 설정 사용 중에는 SKU 충전량·하단 バルク단가는 비활성/비표시로 중복 입력을 막는다.
-    expect(screen.getByLabelText("充填量 (ml/室)")).toBeDisabled();
+    expect(screen.getByLabelText("充填量 (g/室・比重1)")).toBeDisabled();
     expect(screen.queryByLabelText("バルク単価 (円/ml)")).not.toBeInTheDocument();
     expect(screen.getByTestId("bulk-price-note")).toBeVisible();
     expect(screen.getByLabelText("1室の液体名")).toBeVisible();
     expect(screen.getByLabelText("2室の液体名")).toBeVisible();
-    await user.clear(screen.getByLabelText("1室の充填量 ml"));
-    await user.type(screen.getByLabelText("1室の充填量 ml"), "10");
-    await user.clear(screen.getByLabelText("2室の充填量 ml"));
-    await user.type(screen.getByLabelText("2室の充填量 ml"), "5");
+    await user.clear(screen.getByLabelText("1室の充填量 g"));
+    await user.type(screen.getByLabelText("1室の充填量 g"), "10");
+    await user.clear(screen.getByLabelText("2室の充填量 g"));
+    await user.type(screen.getByLabelText("2室の充填量 g"), "5");
     await user.type(screen.getByLabelText("1室の液体名"), "エッセンスA");
     await user.type(screen.getByLabelText("2室の液体名"), "ミストB");
-    expect(screen.getByTestId("total-fill")).toHaveTextContent("1枚あたり総充填量＝1室 10ml＋2室 5ml＝15 ml");
+    expect(screen.getByTestId("total-fill")).toHaveTextContent("1枚あたり総充填量＝1室 10g＋2室 5g＝15 g（比重1で換算）");
     // 1室のみに戻すと室構成UIを閉じる（従来互換）。
     await user.click(screen.getByRole("radio", { name: "1連" }));
     expect(screen.queryByTestId("chamber-editor")).not.toBeInTheDocument();
@@ -159,7 +159,7 @@ describe("quotation UI", () => {
   it("exposes complete SKU inputs with labels and a calculation-only CTA", () => {
     render(<QuotationPage />);
     expect(screen.getByLabelText("SKU数（並列生産数）")).toBeInTheDocument();
-    expect(screen.getByText(/SKUごとに製品名・発注枚数・充填量・色数を設定でき/)).toBeInTheDocument();
+    expect(screen.getByText(/SKUごとにバルク名・発注枚数・充填量・色数を設定でき/)).toBeInTheDocument();
     expect(screen.getByTestId("calculate-desktop")).toBeEnabled();
   });
 
@@ -346,7 +346,7 @@ describe("quotation UI", () => {
     expect(screen.getByTestId("connected-preview")).toHaveTextContent("総室数＝10,000枚×1＝10,000 室");
     await user.click(screen.getByLabelText("2連"));
     // 실별 액체 OFF → SKU 충진량(3ml)을 전 실에 적용.
-    expect(screen.getByTestId("total-fill")).toHaveTextContent("1枚あたり総充填量（平均）＝3ml × 2＝6 ml");
+    expect(screen.getByTestId("total-fill")).toHaveTextContent("1枚あたり総充填量（平均）＝3g × 2＝6 g（比重1で換算）");
     expect(screen.getByTestId("connected-preview")).toHaveTextContent("総室数＝10,000枚×2＝20,000 室");
     expect(screen.getByTestId("connected-preview")).toHaveTextContent("バルク使用量（概算）＝74,000 g");
   });
@@ -1368,8 +1368,9 @@ describe("quotation UI", () => {
     const fill1 = screen.getByTestId("sku-fill-0");
     await user.clear(fill1);
     await user.type(fill1, "5");
-    expect(screen.getByTestId("avg-fill")).toHaveTextContent("4.2 ml/室");
-    const name1 = screen.getByTestId("sku-name-0");
+    expect(screen.getByTestId("avg-fill")).toHaveTextContent("4.2 g/室（比重1で換算）");
+    const name1 = screen.getByTestId("sku-bulk-name-0");
+    await user.clear(name1);
     await user.type(name1, "レモン琺瑯");
     expect(screen.getByTestId("input-summary")).toHaveTextContent("SKU 2件（レモン琺瑯 6,000枚＋充填物2 4,000枚）");
   });

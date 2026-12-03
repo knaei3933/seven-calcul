@@ -46,8 +46,8 @@ describe("quotation preview PDF API", () => {
       route: vi.fn(async () => {}),
       setContent: vi.fn(async () => {}),
       emulateMedia: vi.fn(async () => {}),
-      evaluate: vi.fn(async (_operation: unknown, budget?: number) => ({
-        ratio: 2, measured: (budget ?? 1) * 2, hasSheet: true, hasFit: true,
+      evaluate: vi.fn(async (_operation: unknown, budget?: { budgetHeightPx?: number; budgetWidthPx?: number }) => ({
+        ratio: 2, measuredHeight: (budget?.budgetHeightPx ?? 1) * 2, measuredWidth: (budget?.budgetWidthPx ?? 1), hasSheet: true, hasFit: true, bottomOverflow: true, rightOverflow: false,
       })),
       pdf: vi.fn(async () => {
         throw new Error("first request stopped");
@@ -106,7 +106,7 @@ describe("quotation preview PDF API", () => {
         releaseFirstPageRef.push(() => resolve());
       })),
       emulateMedia: vi.fn(async () => {}),
-      evaluate: vi.fn(async () => ({ ratio: 1, measured: 1123, hasSheet: true, hasFit: true })),
+      evaluate: vi.fn(async () => ({ ratio: 1, measuredHeight: 1123, measuredWidth: 794, hasSheet: true, hasFit: true, bottomOverflow: false, rightOverflow: false })),
       pdf: vi.fn(async () => {
         throw new Error("first request stopped");
       }),
@@ -181,7 +181,7 @@ describe("quotation preview PDF API", () => {
       route: (pattern: unknown, handler: (routeArgument: typeof route) => Promise<void>) => handler(route),
       setContent,
       emulateMedia: vi.fn(async () => {}),
-      evaluate: vi.fn(async () => ({ ratio: 1, measured: 1123, hasSheet: true, hasFit: true })),
+      evaluate: vi.fn(async () => ({ ratio: 1, measuredHeight: 1123, measuredWidth: 794, hasSheet: true, hasFit: true, bottomOverflow: false, rightOverflow: false })),
       pdf: vi.fn(async () => Buffer.from("%PDF-1.4\n")),
       close: vi.fn(async () => {}),
     }));
@@ -221,9 +221,9 @@ describe("quotation preview PDF API", () => {
       setContent: vi.fn(async () => {}),
       emulateMedia: vi.fn(async () => {}),
       addStyleTag: vi.fn(async () => {}),
-      evaluate: vi.fn(async (_operation: unknown, budget?: number) => {
-        if (budget === 1123) {
-          return { ratio: 2, measured: 2_246, hasSheet: true, hasFit: true };
+      evaluate: vi.fn(async (_operation: unknown, budget?: { budgetHeightPx?: number; budgetWidthPx?: number }) => {
+        if (budget?.budgetHeightPx === 1123) {
+          return { ratio: 2, measuredHeight: 2_246, measuredWidth: 794, hasSheet: true, hasFit: true, bottomOverflow: true, rightOverflow: false };
         }
         return undefined;
       }),
@@ -236,7 +236,7 @@ describe("quotation preview PDF API", () => {
       '@font-face { src: url("http://127.0.0.1:3000/media/NotoSansJP_Quotation_Bold-abc.ttf"); }',
       '</style></head><body><article id="quote-preview"><div class="a4-sheet"><div class="quote-a4-fit"></div></div></article></body></html>',
     ].join("");
-    const body = { html, fitScale: 0.8 };
+    const body = { html, fitScale: 0.82 };
     const response = await POST(createRequest(body, {
       origin: "http://127.0.0.1:3000",
       "content-length": String(JSON.stringify(body).length),
