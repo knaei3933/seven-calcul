@@ -6,18 +6,61 @@ const email = process.env.REVIEW10_EMAIL ?? "admin@pouch-review10.test";
 const password = process.env.REVIEW10_PASSWORD ?? "review10-local-password";
 const outputDirectory = ".verification/quote-pdf-evidence";
 
-function draft({ sale, skuCount = 1, chamberCount = 1, liquidCount = 1 }) {
+function calculationInput({ sale, skuCount = 1, chamberCount = 1, liquidCount = 1 }) {
   const names = Array.from({ length: skuCount }, (_, index) => `バルク${index + 1}`);
-  const liquids = Array.from({ length: liquidCount }, (_, index) => ({
-    liquidName: `液${index + 1}`,
-    bulkUnitPriceYen: "1",
-    usageMl: String(1000 + index),
-    testFillMl: "500",
-    initialChargeMl: "2000",
-    costYen: String(1000 + index),
-  }));
+  const quantities = Array.from({ length: skuCount }, (_, index) => Math.floor(10000 / skuCount));
+  const bulkUnitPrice = sale ? "1" : "0";
+  const liquidIndexFor = (skuIndex, roomIndex) => {
+    if (skuCount >= liquidCount) return skuIndex % liquidCount;
+    return (skuIndex * chamberCount + roomIndex) % liquidCount;
+  };
+  const rooms = Array.from({ length: chamberCount }, (_, roomIndex) => roomIndex);
+  const skuChambers = names.map((_name, skuIndex) => rooms.map((roomIndex) => ({
+    liquidName: `液${liquidIndexFor(skuIndex, roomIndex) + 1}`,
+    fillMl: "15",
+    bulkUnitPrice,
+  })));
+  const skuBulkRoomNames = skuChambers.map((chambers) => chambers.map((chamber) => chamber.liquidName));
   return {
-    quotationNumber: `R10-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
+    spec: {
+      sizeKey: "round-60x80",
+      customWidthMm: "60",
+      customLengthMm: "80",
+      fillMlPerChamber: "15",
+      connectedChambers: chamberCount,
+      fillingMethod: "hopper",
+      fillingLanes: 4,
+      isCustom: false,
+      colorCount: 4,
+      bulkUnitPrice,
+      setupCost: skuCount >= 10 ? "20000" : "0",
+      setupQuantity: "1",
+      skuCount,
+      skuQuantities: quantities.map(String),
+      skuNames: names.map(() => ""),
+      skuBulkNames: names,
+      skuBulkUnitPrices: names.map(() => bulkUnitPrice),
+      skuFillMlPerChamber: names.map(() => "15"),
+      skuColorCounts: names.map(() => "4"),
+      skuChambers,
+      skuBulkRoomNames,
+    },
+    quantity: "10000",
+    printingMethod: "digital",
+    targetMargins: ["0.4"],
+  };
+}
+
+function draftFromCalculation({ sale, skuCount, chamberCount }, result, setupCost = "0") {
+  const names = Array.from({ length: skuCount }, (_, index) => `バルク${index + 1}`);
+  const usageBySku = result.bulkUsageBySku ?? [];
+  const bulkCost = Number(result.bulkCost);
+  const bulkUsage = Number(result.bulkUsageMl);
+  const bulkUnitPrice = bulkCost > 0
+    ? String(bulkCost / bulkUsage)
+    : "0";
+  return {
+    quotationNumber: `R11-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
     revisionOf: "",
     issueDate: new Date().toISOString().slice(0, 10),
     validUntil: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -38,60 +81,107 @@ function draft({ sale, skuCount = 1, chamberCount = 1, liquidCount = 1 }) {
     productSummary: names.join(" / "),
     productName: names.join(" / "),
     sizeSummary: `60×80mm / ${chamberCount}連`,
-    quantity: "10000",
+    quantity: result.quantity,
     skuNames: names,
-    fillingCostPerPiece: "53.8",
-    bulkCostPerPiece: sale ? "48.6" : "0",
-    pricingFillingCostPerPiece: "53.8",
-    filmCostPerPiece: "20.1",
-    filmMeterPrice: "402",
-    filmOrderLengthM: "500",
-    calculationFilmTotal: "201000",
-    totalCostPerPiece: "73.9",
+    fillingCostPerPiece: String(Number(result.costPerPieceComponents.variableProcessing)
+      + Number(result.costPerPieceComponents.fixedLot)),
+    bulkCostPerPiece: result.costPerPieceComponents.bulk,
+    pricingFillingCostPerPiece: String(Number(result.costPerPieceComponents.variableProcessing)
+      + Number(result.costPerPieceComponents.fixedLot)),
+    filmCostPerPiece: result.costPerPieceComponents.film,
+    filmMeterPrice: result.film.unitPrice,
+    filmOrderLengthM: result.film.orderLengthM,
+    calculationFilmTotal: result.film.filmTotal,
+    totalCostPerPiece: result.totalCostPerPiece,
     targetMargin: "0.4",
     taxRatePercent: "10",
-    customLotCost: skuCount >= 10 ? "30000" : "0",
+    customLotCost: "0",
     customQuantity: "1",
-    setupCost: liquidCount >= 5 ? "20000" : "0",
+    setupCost: setupCost ?? "0",
     setupQuantity: "1",
-    copperPlateCostPerPiece: skuCount >= 10 ? "2.2" : "0",
-    copperPlateCostYen: skuCount >= 10 ? "22000" : "0",
-    copperColorCount: skuCount >= 10 ? "4" : "0",
-    orderPatternCount: skuCount >= 10 ? "1" : "0",
-    deliverablePatternLengthM: skuCount >= 10 ? "5500" : "0",
+    copperPlateCostPerPiece: result.costPerPieceComponents.copperPlate,
+    copperPlateCostYen: "0",
+    copperColorCount: "0",
+    orderPatternCount: String(result.orderPatternCount ?? 0),
+    deliverablePatternLengthM: result.deliverablePatternLengthM ?? "0",
     notes: "検証備考。".repeat(4),
     footerNote: "本お見積りに関するご不明点は、下記連絡先までお気軽にお問い合わせください。",
     calculationVersion: "simulator-linked",
-    resultHash: `review10-${skuCount}-${chamberCount}-${liquidCount}-${sale ? "sale" : "supply"}`,
+    resultHash: result.audit.resultJsonSha256,
     calculationChecklistSnapshot: {
       checklistVersion: "2026-09.3",
-      connectedChambers: chamberCount,
-      fillingMethod: "hopper",
-      fillMlPerChamber: "15",
-      totalFillMlPerPouch: String(15 * chamberCount),
-      bulkUsageMl: String(liquids.reduce((total, liquid) => total + Number(liquid.usageMl), 0)),
-      bulkCost: sale ? "486000" : "0",
-      bulkUnitPrice: "1",
-      liquids,
+      calculationVersion: result.audit.calculationVersion,
+      sourceHash: result.audit.resultJsonSha256,
+      resultHash: result.audit.resultJsonSha256,
+      printingMethod: result.printingMethod,
+      quotationNumber: "",
+      customerName: "検証株式会社",
+      customerCode: "",
+      quantity: result.quantity,
+      connectedChambers: result.connectedChambers,
+      chamberCount: result.chamberCount,
+      widthMm: "60",
+      lengthMm: "80",
+      pouchWidthMm: "60",
+      pouchLengthMm: "80",
+      parameters: {},
+      fillMlPerChamber: result.fillMlPerChamber,
+      totalFillMlPerPouch: result.totalFillMlPerPouch,
+      fillingMethod: result.fillingMethod,
+      fillingLanes: result.fillingLanes,
+      chambers: result.chambers,
+      chambersBySku: result.chambersBySku,
+      liquids: result.liquids,
+      productionLanes: 4,
+      bulkUnitPrice,
+      bulkLossRate: "0.05",
+      bulkUsageMl: result.bulkUsageMl,
+      bulkUsageBySku: usageBySku,
+      bulkUsageBySkuLiquid: result.bulkUsageBySkuLiquid,
+      bulkCost: result.bulkCost,
+      bulkInitialChargeMl: result.initialChargeMl,
+      bulkTestFillMl: result.testFillMl,
+      customCharge: result.customCharge,
+      baseProductionSpeedPerMinute: result.baseProductionSpeedPerMinute,
+      effectiveProductionSpeed: result.effectiveProductionSpeed,
+      lanesPerCycle: result.lanesPerCycle,
+      productionRunQuantity: result.productionRunQuantity,
+      productionHours: result.productionHours,
+      inspectionHours: result.inspectionHours,
+      variableProcessingTotal: result.variableProcessingTotal,
+      fixedLotCost: result.fixedLotCost,
+      totalCostPerPiece: result.totalCostPerPiece,
+      costTotal: result.costTotal,
+      sellingPrices: result.sellingPrices,
+      film: result.film,
+      setupCost: result.setupCost,
+      setupCostPerPiece: result.setupCostPerPiece,
+      setupQuantity: result.setupQuantity,
       skus: names.map((name, index) => ({
         name,
-        quantity: String(Math.floor(10000 / skuCount)),
-        fillMlPerChamber: "15",
+        quantity: usageBySku[index]?.quantity ?? result.quantity,
+        fillMlPerChamber: usageBySku[index]?.fillMlPerChamber ?? result.fillMlPerChamber,
         colorCount: "4",
-        requiredLengthM: "500",
-        orderLengthM: "500",
-        webWidthMm: 356,
-        multiplier: 1,
+        requiredLengthM: result.film.skuCosts?.[index]?.requiredLengthM ?? result.film.requiredLengthM,
+        orderLengthM: result.film.skuCosts?.[index]?.orderLengthM ?? result.film.orderLengthM,
+        unitPriceYen: result.film.skuCosts?.[index]?.unitPriceYen,
+        multiplier: result.film.skuCosts?.[index]?.multiplier ?? 1,
+        webWidthMm: result.film.skuCosts?.[index]?.webWidthMm ?? 0,
+        appliedBand: result.film.skuCosts?.[index]?.appliedBand ?? "",
       })),
+      orderPatternCount: result.orderPatternCount ?? 1,
+      deliverablePatternLengthM: result.deliverablePatternLengthM ?? "0",
+      productionPatternLengthM: result.film.orderLengthM,
+      sellerProfitCost: result.sellerProfitCost,
     },
   };
 }
 
 const scenarios = [
-  { name: "v10-a-sku1", options: { sale: true } },
-  { name: "v10-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
-  { name: "v10-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 40 } },
-  { name: "v10-d-supply", options: { sale: false } },
+  { name: "v11-a-sku1", options: { sale: true } },
+  { name: "v11-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
+  { name: "v11-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 40 } },
+  { name: "v11-d-supply", options: { sale: false } },
 ];
 
 await mkdir(outputDirectory, { recursive: true });
@@ -109,6 +199,36 @@ await loginPage.waitForURL(new RegExp(`${baseURL.replace(/[.*+?^${}()|[\]\\]/g, 
 await loginPage.close();
 
 for (const scenario of scenarios) {
+  const options = {
+    ...scenario.options,
+    skuCount: scenario.options.skuCount ?? 1,
+    chamberCount: scenario.options.chamberCount ?? 1,
+    liquidCount: scenario.options.liquidCount ?? 1,
+  };
+  const input = calculationInput(options);
+  const calculationResponse = await context.request.post("/api/calculate", {
+    headers: { "Content-Type": "application/json", Origin: baseURL },
+    data: input,
+  });
+  if (calculationResponse.status() < 200 || calculationResponse.status() >= 300) {
+    throw new Error(`calculation failed: ${calculationResponse.status()} ${await calculationResponse.text()}`);
+  }
+  const calculation = await calculationResponse.json();
+  const result = calculation.result;
+  const baseBulk = Number(result.fillMlPerChamber) * Number(result.connectedChambers) * Number(result.quantity);
+  console.error(scenario.name, "bulk", {
+    fillPerPouch: result.totalFillMlPerPouch,
+    bodyBulk: baseBulk,
+    calculatedBulk: result.bulkUsageMl,
+    liquidTotal: (result.liquids ?? []).reduce((total, liquid) => total + Number(liquid.usageMl), 0),
+    liquidCount: (result.liquids ?? []).length,
+  });
+  if (Math.abs(Number(result.bulkUsageMl) - (result.liquids ?? []).reduce((total, liquid) => total + Number(liquid.usageMl), 0)) > 0.001) {
+    throw new Error(`${scenario.name}: bulk usage does not equal liquid totals`);
+  }
+  if (Number(result.bulkUsageMl) < baseBulk) {
+    throw new Error(`${scenario.name}: bulk usage is below body fill`);
+  }
   const page = await context.newPage();
   page.on("dialog", (dialog) => void dialog.dismiss());
   page.on("console", (message) => {
@@ -117,13 +237,14 @@ for (const scenario of scenarios) {
   await page.addInitScript((value) => {
     window.sessionStorage.clear();
     window.sessionStorage.setItem("pouch-quotation-draft-v1", value);
-  }, JSON.stringify(draft(scenario.options)));
+  }, JSON.stringify(draftFromCalculation(options, result, input.spec.setupCost)));
   await page.goto("/quote", { waitUntil: "domcontentloaded" });
-  await page.getByTestId("fill-test-data").click();
+  await page.waitForFunction((expected) => {
+    return document.querySelector('[data-testid="filling-spec"]')?.textContent?.includes(expected) ?? false;
+  }, `${result.fillMlPerChamber}g/室`, { timeout: 10000 });
   await page.waitForFunction(() => Boolean(document.querySelector(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale")), undefined, { timeout: 10000 });
   const fitScale = Number(await page.evaluate(() => document.querySelector(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale")));
   console.error(scenario.name, "fitScale", fitScale);
-  console.error(scenario.name, await page.evaluate(() => Array.from(document.querySelector(".quote-a4-fit")?.children ?? []).map((node) => `${node.tagName}.${node.className}:${Math.round(node.getBoundingClientRect().height / (Number(document.querySelector(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale")) || 1))}`).join(" | ")));
   const html = await page.evaluate((scale) => {
     const preview = document.getElementById("quote-preview");
     if (!(preview instanceof HTMLElement)) throw new Error("preview missing");

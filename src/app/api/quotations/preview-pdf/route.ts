@@ -262,6 +262,8 @@ export async function POST(request: Request): Promise<Response> {
       hasFit: false,
       bottomOverflow: false,
       rightOverflow: false,
+      priceBoxOverflow: false,
+      sectionOverlap: false,
     };
     for (let attempt = 0; attempt < 8; attempt += 1) {
       await withTimeout(page.evaluate((scale) => {
@@ -277,7 +279,9 @@ export async function POST(request: Request): Promise<Response> {
     if (!overflow.hasSheet || !overflow.hasFit || overflow.ratio > 1) {
       return NextResponse.json({
         error: "quotation_pdf_overflow",
-        message: overflow.rightOverflow
+        message: overflow.priceBoxOverflow || overflow.sectionOverlap
+          ? `${OVERFLOW_MESSAGE}（価格ボックスと明細表の重なりを検知しました。）`
+          : overflow.rightOverflow
           ? `${OVERFLOW_MESSAGE}（内容幅 ${Math.ceil(overflow.measuredWidth)}px / A4幅 ${A4_WIDTH_PX}px）`
           : `${OVERFLOW_MESSAGE}（内容高さ ${Math.ceil(overflow.measuredHeight)}px / A4 ${A4_HEIGHT_PX}px）`,
       }, { status: 422 });

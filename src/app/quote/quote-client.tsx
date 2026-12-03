@@ -1554,6 +1554,14 @@ export default function PrintableQuotationPage({
   const liquidTotalText = calculationChecklistSnapshot?.liquids?.length
     ? calculationChecklistSnapshot.liquids.map((liquid) => `${liquid.liquidName} ${formatNumber(liquid.usageMl)}g`).join("／")
     : "";
+  const liquidSummaryUnits = calculationChecklistSnapshot?.liquids?.map((liquid) => (
+    `${liquid.liquidName} ${formatNumber(liquid.usageMl)}g`
+  )) ?? [];
+  const skuSummaryUnits = (calculationChecklistSnapshot?.skus?.length ?? 0) <= 5
+    ? (calculationChecklistSnapshot?.skus ?? []).map((sku, index) => (
+      `${bulkDisplayName(index, sku.name)} ${formatNumber(sku.quantity)}枚`
+    ))
+    : [];
   const combineInitialFees = Boolean(shownTotals
     && D(shownTotals.copperAmount).gt(0)
     && D(shownTotals.setupAmount).gt(0)
@@ -2288,10 +2296,19 @@ export default function PrintableQuotationPage({
                   const method = calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填";
                   return `${fillSummary}（${method}・gは比重1で換算）`;
                 })()}
-                {liquidTotalText ? <small className="liquid-summary-grid">液別合計 {liquidTotalText}</small> : null}
-                {calculationChecklistSnapshot?.skus?.length && calculationChecklistSnapshot.skus.length <= 5 ? (
-                  <small className="liquid-summary-grid">
-                    {`SKU ${calculationChecklistSnapshot.skus.map((sku, index) => `${bulkDisplayName(index, sku.name)} ${formatNumber(sku.quantity)}枚`).join("／")}`}
+                {liquidSummaryUnits.length ? (
+                  <small className="liquid-summary-grid" data-testid="liquid-summary">
+                    {liquidSummaryUnits.map((unit, index) => (
+                      <span className="summary-unit" key={`liquid-${unit}-${index}`}>{unit}</span>
+                    ))}
+                  </small>
+                ) : null}
+                {skuSummaryUnits.length ? (
+                  <small className="liquid-summary-grid" data-testid="sku-summary">
+                    <span className="summary-label">SKU</span>
+                    {skuSummaryUnits.map((unit, index) => (
+                      <span className="summary-unit" key={`sku-${unit}-${index}`}>{unit}</span>
+                    ))}
                   </small>
                 ) : null}
                   </>
@@ -2301,11 +2318,14 @@ export default function PrintableQuotationPage({
 	                  <dt>バルク量</dt>
 	                  <dd data-testid="bulk-supply-amount">
 		                    <>
-		                      {liquidTotalText ? (
-		                        <span className="bulk-usage-liquid-total">
-		                          {`液別合計 ${liquidTotalText}`}
-		                        </span>
-		                      ) : null}
+			                      {liquidSummaryUnits.length ? (
+			                        <span className="bulk-usage-liquid-total">
+			                          液別合計
+			                          {liquidSummaryUnits.map((unit, index) => (
+			                            <span className="summary-unit" key={`supply-liquid-${unit}-${index}`}>{unit}</span>
+			                          ))}
+			                        </span>
+			                      ) : null}
 		                      <span className="bulk-usage-total">
                         {`合計 ${formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")}g`}
 		                      </span>

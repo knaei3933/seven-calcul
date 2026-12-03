@@ -69,8 +69,19 @@ describe("review 10 quotation display rules", () => {
     const spec = screen.getByTestId("quote-spec");
     expect(screen.getByTestId("filling-spec")).toHaveTextContent("合計 52g/枚");
     expect(screen.getByTestId("filling-spec")).toHaveTextContent("比重1");
-    expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("液別合計 バルクA 218,000g／バルクB 458,000g");
+    expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("液別合計");
     expect(screen.getByTestId("bulk-supply-amount")).toHaveTextContent("合計 676,000g");
+    const liquidUnits = Array.from(screen.getByTestId("liquid-summary").querySelectorAll(".summary-unit"));
+    expect(liquidUnits.map((unit) => unit.textContent)).toEqual([
+      "バルクA 218,000g",
+      "バルクB 458,000g",
+    ]);
+    expect(liquidUnits.every((unit) => unit.classList.contains("summary-unit"))).toBe(true);
+    const skuUnits = Array.from(screen.getByTestId("sku-summary").querySelectorAll(".summary-unit"));
+    expect(skuUnits.map((unit) => unit.textContent)).toEqual([
+      "バルクA 4,000枚",
+      "バルクB 6,000枚",
+    ]);
     expect(spec).not.toHaveTextContent("1室:");
     expect(spec).not.toHaveTextContent("20ml");
   });
@@ -83,6 +94,8 @@ describe("review 10 quotation display rules", () => {
     render(<QuotePage />);
     expect(screen.getByLabelText("バルク名（SKU-1）★")).toHaveValue("");
     expect(screen.getByTestId("quote-spec")).toHaveTextContent("旧製品A / 旧製品B");
+    expect(screen.getByTestId("sku-summary")).toHaveTextContent("旧製品A 4,000枚");
+    expect(screen.getByTestId("sku-summary")).toHaveTextContent("旧製品B 6,000枚");
   });
 
   it("keeps the bulk price line sold and shows the supply note only for customer supply", () => {
@@ -118,6 +131,35 @@ describe("quote overflow measurement", () => {
     content.getBoundingClientRect = () => rect(0, 1125);
     const result = measureQuoteOverflow(1123, 794);
     expect(result.bottomOverflow).toBe(true);
+    expect(result.ratio).toBeGreaterThan(1);
+  });
+
+  it("detects a price value outside its card and overlap with the item table", () => {
+    document.body.innerHTML = `
+      <article class="a4-sheet"><div class="quote-a4-fit">
+        <section class="price-highlight"><div class="price-card"><span id="price-value">￥123.2/枚</span></div></section>
+        <table class="quote-table"><thead><tr><th>品名・仕様</th></tr></thead></table>
+      </div></article>
+    `;
+    const rect = (top: number, bottom: number, left = 0, right = 794) => ({
+      top, bottom, left, right, width: right - left, height: bottom - top, x: left, y: top,
+      toJSON: () => ({}),
+    }) as DOMRect;
+    const sheet = document.querySelector(".a4-sheet") as HTMLElement;
+    const fit = document.querySelector(".quote-a4-fit") as HTMLElement;
+    const card = document.querySelector(".price-card") as HTMLElement;
+    const cards = document.querySelector(".price-highlight") as HTMLElement;
+    const value = document.querySelector("#price-value") as HTMLElement;
+    const table = document.querySelector(".quote-table") as HTMLElement;
+    sheet.getBoundingClientRect = () => rect(0, 1123);
+    fit.getBoundingClientRect = () => rect(0, 1123);
+    card.getBoundingClientRect = () => rect(100, 140);
+    cards.getBoundingClientRect = () => rect(100, 140);
+    value.getBoundingClientRect = () => rect(140, 158);
+    table.getBoundingClientRect = () => rect(138, 180);
+    const result = measureQuoteOverflow(1123, 794);
+    expect(result.priceBoxOverflow).toBe(true);
+    expect(result.sectionOverlap).toBe(true);
     expect(result.ratio).toBeGreaterThan(1);
   });
 });

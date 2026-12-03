@@ -248,4 +248,37 @@ describe("quotation preview PDF API", () => {
     });
     expect(newPage).toHaveBeenCalledWith(expect.objectContaining({ javaScriptEnabled: false }));
   });
+
+  it("rejects price-box overlap instead of emitting clipped content", async () => {
+    newPage.mockImplementation(async () => ({
+      route: vi.fn(),
+      setContent: vi.fn(async () => {}),
+      emulateMedia: vi.fn(async () => {}),
+      addStyleTag: vi.fn(async () => {}),
+      evaluate: vi.fn(async () => ({
+        ratio: 1.01,
+        measuredHeight: 1000,
+        measuredWidth: 794,
+        hasSheet: true,
+        hasFit: true,
+        bottomOverflow: false,
+        rightOverflow: false,
+        priceBoxOverflow: true,
+        sectionOverlap: true,
+      })),
+      pdf: vi.fn(),
+      close: vi.fn(async () => {}),
+    }));
+    const html = '<html lang="ja"><head><meta http-equiv="Content-Security-Policy" content="default-src none"></head><body><article id="quote-preview"><div class="a4-sheet"><div class="quote-a4-fit"></div></div></article></body></html>';
+    const body = { html, fitScale: 0.9 };
+    const response = await POST(createRequest(body, {
+      origin: "http://127.0.0.1:3000",
+      "content-length": String(JSON.stringify(body).length),
+    }));
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "quotation_pdf_overflow",
+      message: expect.stringContaining("価格ボックスと明細表の重なり"),
+    });
+  });
 });

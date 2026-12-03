@@ -1175,10 +1175,14 @@ body:has(main.supplier-po-page) .global-header { display: none; }
 .quote-spec dd { margin: 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .quote-spec dd.compact-list { columns: 1; }
 .quote-spec .liquid-summary-grid { display: block; margin-top: .3mm; color: #4b5563; font-size: 11pt; line-height: 1; columns: 6; column-gap: 2mm; }
+.quote-spec .liquid-summary-grid .summary-unit,
+.bulk-usage-liquid-total .summary-unit { display: inline-block; white-space: nowrap; break-inside: avoid; margin-right: 1mm; }
+.quote-spec .liquid-summary-grid .summary-label { display: inline-block; white-space: nowrap; margin-right: .8mm; font-weight: 700; }
 .quote-spec .sheet-editable { white-space: pre-wrap; }
 .bulk-usage-row { display: block; overflow-wrap: anywhere; }
 .bulk-usage-total { display: block; margin-top: .35mm; font-weight: 800; }
 .bulk-usage-liquid-total { display: block; margin-top: .3mm; color: #4b5563; font-size: 11pt; font-weight: 600; }
+.bulk-usage-liquid-total .summary-unit { margin-right: 1mm; }
 .bulk-usage-note { display: block; margin-top: .3mm; color: #64748b; font-size: 11pt; font-weight: 500; }
 .film-printing { display: block; font-weight: 700; }
 .chamber-toggle { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--primary); cursor: pointer; }
@@ -1206,7 +1210,8 @@ body:has(main.supplier-po-page) .global-header { display: none; }
   flex-direction: column;
   gap: .7mm;
   min-width: 0;
-  height: 13.8mm;
+  height: auto;
+  min-height: 16.5mm;
   padding: .6mm 1.5mm .5mm;
   background: white;
   border: 1px solid #c9d4e2;

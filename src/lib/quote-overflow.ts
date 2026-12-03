@@ -6,6 +6,8 @@ export type QuoteOverflowResult = {
   hasFit: boolean;
   bottomOverflow: boolean;
   rightOverflow: boolean;
+  priceBoxOverflow: boolean;
+  sectionOverlap: boolean;
 };
 
 type QuoteOverflowBudget = {
@@ -33,6 +35,8 @@ export function measureQuoteOverflow(
       hasFit: Boolean(fit),
       bottomOverflow: false,
       rightOverflow: false,
+      priceBoxOverflow: false,
+      sectionOverlap: false,
     };
   }
 
@@ -42,6 +46,8 @@ export function measureQuoteOverflow(
   let measuredWidth = 0;
   let bottomOverflow = false;
   let rightOverflow = false;
+  let priceBoxOverflow = false;
+  let sectionOverlap = false;
 
   for (const node of Array.from(fit.querySelectorAll("*"))) {
     const rect = node.getBoundingClientRect();
@@ -52,13 +58,36 @@ export function measureQuoteOverflow(
     rightOverflow ||= rect.right > bounds.right + tolerance;
   }
 
+  for (const card of Array.from(fit.querySelectorAll<HTMLElement>(".price-card"))) {
+    const cardBounds = card.getBoundingClientRect();
+    for (const node of Array.from(card.querySelectorAll("*"))) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      priceBoxOverflow ||= rect.bottom > cardBounds.bottom + tolerance
+        || rect.right > cardBounds.right + tolerance
+        || rect.top < cardBounds.top - tolerance
+        || rect.left < cardBounds.left - tolerance;
+    }
+  }
+
+  const cards = fit.querySelector<HTMLElement>(".price-highlight");
+  const table = fit.querySelector<HTMLElement>(".quote-table");
+  if (cards && table) sectionOverlap = cards.getBoundingClientRect().bottom > table.getBoundingClientRect().top + tolerance;
+
   return {
-    ratio: Math.max(measuredHeight / budgetHeightPx, measuredWidth / budgetWidthPx),
+    ratio: Math.max(
+      measuredHeight / budgetHeightPx,
+      measuredWidth / budgetWidthPx,
+      priceBoxOverflow ? 1.01 : 0,
+      sectionOverlap ? 1.01 : 0,
+    ),
     measuredHeight,
     measuredWidth,
     hasSheet: true,
     hasFit: true,
     bottomOverflow,
     rightOverflow,
+    priceBoxOverflow,
+    sectionOverlap,
   };
 }
