@@ -58,6 +58,7 @@ const DEFAULTS: Record<Band, Record<Tier, number>> = {
   lte570: { "500": 328, "1000": 252, "1500": 226 },
   "571to740": { "500": 365, "1000": 280, "1500": 252 },
 };
+const OPEN_EFFECTIVE_TO = "9999-12-31";
 const SHIPPING_UNIT_400 = [556, 580, 620];
 const DOMESTIC_PER_TRIP = 2000;
 const OVERSEAS_PER_TRIP = 16000;
@@ -116,6 +117,28 @@ const K_GROUPS: Array<{ title: string; fields: GravureKSourceField[] }> = [
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const todayJst = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Tokyo" });
 const isTodayIn = (from: string, to: string, today = todayStr()) => today >= from.slice(0, 10) && today <= to.slice(0, 10);
+const addMonthsUtc = (from: string) => {
+  const date = new Date(`${from.slice(0, 10)}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  return date.toISOString().slice(0, 10);
+};
+const digitalBaseIsActive = (row: Pick<FilmPrice, "effectiveFrom" | "effectiveTo">, today = todayStr()) => {
+  const from = row.effectiveFrom.slice(0, 10);
+  const to = row.effectiveTo.slice(0, 10);
+  return today >= from && (today <= to
+    || (to !== OPEN_EFFECTIVE_TO && to === addMonthsUtc(from)));
+};
+const digitalIsApplicable = (row: FilmPrice, allPrices: FilmPrice[], today = todayStr()) => {
+  const from = row.effectiveFrom.slice(0, 10);
+  const superseded = allPrices.some((candidate) => candidate.band === row.band
+    && candidate.tier === row.tier
+    && candidate.effectiveFrom.slice(0, 10) > from
+    && candidate.effectiveFrom.slice(0, 10) <= today);
+  return !superseded && digitalBaseIsActive(row, today);
+};
+const digitalPeriod = (from: string, to: string) => to.slice(0, 10) === OPEN_EFFECTIVE_TO
+  ? `${from.slice(0, 10)}〜`
+  : `${from.slice(0, 10)}〜${to.slice(0, 10)}`;
 const nextJstDay = (date: string) => {
   const parsed = new Date(`${date}T00:00:00+09:00`);
   parsed.setDate(parsed.getDate() + 1);
@@ -123,7 +146,7 @@ const nextJstDay = (date: string) => {
 };
 const activePrice = (prices: FilmPrice[], band: Band, tier: Tier, fallback: number): string => {
   const t = todayStr();
-  const found = prices.find((p) => p.band === band && p.tier === tier && p.effectiveFrom.slice(0, 10) <= t && p.effectiveTo.slice(0, 10) >= t);
+  const found = prices.find((p) => p.band === band && p.tier === tier && digitalIsApplicable(p, prices, t));
   return found ? found.unitPriceYenPerM : String(fallback);
 };
 const shippingUnit = (width: number): 400 | 500 => (SHIPPING_UNIT_400.includes(width) ? 400 : 500);
@@ -404,7 +427,7 @@ export default function FilmPricesClient() {
                       const key = `${band}:${tier}`;
                       const current = currentPrices[key];
                       const editing = editValues[key];
-                      const hasMaster = prices.some((p) => p.band === band && p.tier === tier && isTodayIn(p.effectiveFrom, p.effectiveTo));
+                      const hasMaster = prices.some((p) => p.band === band && p.tier === tier && digitalIsApplicable(p, prices));
                       return (
                         <tr key={tier}>
                           <td>{TIER_LABELS[tier]}</td>
@@ -429,11 +452,11 @@ export default function FilmPricesClient() {
               <thead><tr><th>帯</th><th>ティア</th><th>m単価</th><th>期間(UTC)</th><th>状態</th><th>メモ</th><th>更新者</th><th>日時</th></tr></thead>
               <tbody>
                 {prices.map((p) => (
-                  <tr key={p.id} className={isTodayIn(p.effectiveFrom, p.effectiveTo) ? "row-active" : "row-past"}>
+                  <tr key={p.id} className={digitalIsApplicable(p, prices) ? "row-active" : "row-past"}>
                     <td>{BAND_LABELS[p.band]}</td><td>{TIER_LABELS[p.tier]}</td>
                     <td><strong>{fmt(Number(p.unitPriceYenPerM))} 円/m</strong></td>
-                    <td>{p.effectiveFrom.slice(0, 10)}〜{p.effectiveTo.slice(0, 10)}</td>
-                    <td>{isTodayIn(p.effectiveFrom, p.effectiveTo) ? <span className="badge active">適用中</span> : <span className="badge expired">期限切れ</span>}</td>
+                      <td>{digitalPeriod(p.effectiveFrom, p.effectiveTo)}</td>
+                    <td>{digitalIsApplicable(p, prices) ? <span className="badge active">適用中</span> : <span className="badge expired">期限切れ</span>}</td>
                     <td>{p.memo || "-"}</td><td>{p.updatedBy || "-"}</td><td>{jstDateTime(p.updatedAt)}</td>
                   </tr>
                 ))}

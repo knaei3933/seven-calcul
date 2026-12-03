@@ -23,6 +23,7 @@ export interface FilmPriceInput {
   memo?: string;
 }
 
+export const FILM_PRICE_OPEN_EFFECTIVE_TO = "9999-12-31";
 let schemaReady: Promise<SqlClient> | null = null;
 
 const SQLITE_SCHEMA = `
@@ -92,10 +93,21 @@ function mapRow(row: FilmPriceDbRow): FilmPriceRow {
   };
 }
 
+function addMonthsUtc(from: string): string {
+  const date = new Date(`${from.slice(0, 10)}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+function isLegacyOneMonthRow(row: FilmPriceRow): boolean {
+  return row.effectiveTo !== FILM_PRICE_OPEN_EFFECTIVE_TO
+    && row.effectiveTo.slice(0, 10) === addMonthsUtc(row.effectiveFrom);
+}
+
 export async function listFilmPrices(): Promise<FilmPriceRow[]> {
   const db = await getDatabase();
   const rows = await db.all<FilmPriceDbRow>(
-    "SELECT * FROM film_prices ORDER BY effective_from DESC, band, tier",
+    "SELECT * FROM film_prices ORDER BY effective_from DESC, id DESC, band, tier",
   );
   return rows.map(mapRow);
 }
@@ -123,19 +135,13 @@ export function validateFilmPriceInput(value: unknown): FilmPriceInput | null {
   };
 }
 
-function defaultEffectiveTo(from: string): string {
-  const d = new Date(from);
-  d.setMonth(d.getMonth() + 1);
-  return d.toISOString().slice(0, 10);
-}
-
 export async function upsertFilmPrice(
   input: FilmPriceInput,
   updatedBy: string,
 ): Promise<FilmPriceRow> {
   const db = await getDatabase();
   const now = new Date().toISOString();
-  const effectiveTo = input.effectiveTo || defaultEffectiveTo(input.effectiveFrom);
+  const effectiveTo = input.effectiveTo || FILM_PRICE_OPEN_EFFECTIVE_TO;
 
   // 同一band+tierで重複する期間を閉じる（最新行のみ有効にする）.
   await db.run(
@@ -175,8 +181,8 @@ export async function resolveFilmUnitPrices(
 ): Promise<CostParameters["filmUnitPrices"]> {
   const db = await getDatabase();
   const rows = await db.all<FilmPriceDbRow>(
-    "SELECT * FROM film_prices WHERE effective_from <= ? AND effective_to >= ? ORDER BY effective_from DESC",
-    [asOf, asOf],
+    "SELECT * FROM film_prices WHERE effective_from <= ? ORDER BY effective_from DESC, id DESC",
+    [asOf],
   );
   const result: CostParameters["filmUnitPrices"] = {
     lte570: { ...fallback.lte570 },
@@ -186,8 +192,13 @@ export async function resolveFilmUnitPrices(
   for (const raw of rows) {
     const row = mapRow(raw);
     const key = `${row.band}:${row.tier}`;
+    // A newer row wins even when it is already closed. This prevents an older
+    // open row from resurrecting after an explicitly closed successor.
     if (seen.has(key)) continue;
     seen.add(key);
+    const isCurrent = row.effectiveTo.slice(0, 10) >= asOf
+      || isLegacyOneMonthRow(row);
+    if (!isCurrent) continue;
     result[row.band][row.tier] = row.unitPriceYenPerM;
   }
   return result;

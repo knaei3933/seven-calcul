@@ -33,6 +33,7 @@ const {
   getPortalServiceActorId,
   verifyPortalUserAndProvisionCustomer,
 } = await import("@/lib/portal/identity-store");
+const { defaultParameters } = await import("@/lib/constants");
 const {
   createPortalQuoteWithMapping,
   getPortalQuoteDatabaseForTest,
@@ -337,6 +338,52 @@ describe("portal quote calculation G004", () => {
     const db = await getPortalQuoteDatabaseForTest();
     const rows = await db.all("SELECT * FROM portal_quote_mappings WHERE idempotency_key = 'same-key'");
     expect(rows).toHaveLength(1);
+  });
+
+  it("keeps an issued digital quote on its persisted unit price after the master changes", async () => {
+    const user = await createVerifiedUser("price-snapshot", "PSNAPSHOT");
+    const issueDate = issueDateOf();
+    await upsertFilmPrice({
+      band: "lte570",
+      tier: "500",
+      unitPriceYenPerM: "348.5",
+      effectiveFrom: issueDate,
+      effectiveTo: addDays(30),
+      memo: "issued quote master",
+    }, "snapshot-test");
+    const body = requestBody({ idempotencyKey: "price-snapshot-key" });
+    const first = await calculatePortalQuote(authRequest(user, body), { now });
+    expect(first.status).toBe(201);
+
+    await upsertFilmPrice({
+      band: "lte570",
+      tier: "500",
+      unitPriceYenPerM: "999",
+      effectiveFrom: issueDate,
+      memo: "replacement master",
+    }, "snapshot-test");
+    const { resolveFilmUnitPrices } = await import("@/lib/film-price-store");
+    const changedMaster = await resolveFilmUnitPrices(issueDate, defaultParameters.filmUnitPrices);
+    expect(changedMaster.lte570["500"]).toBe("999");
+
+    const second = await calculatePortalQuote(authRequest(user, body), { now });
+    expect(second.status).toBe(200);
+    expect(await json(second)).toEqual(await json(first));
+    const db = await getPortalQuoteDatabaseForTest();
+    const mapping = await db.get<{ quotation_id: number }>(
+      "SELECT quotation_id FROM portal_quote_mappings WHERE idempotency_key = ?",
+      ["price-snapshot-key"],
+    );
+    const quotation = await db.get<{ payload_json: string }>(
+      "SELECT payload_json FROM quotations WHERE id = ?",
+      [mapping!.quotation_id],
+    );
+    const payload = JSON.parse(quotation!.payload_json) as {
+      calculationRequest: { parameters: { filmUnitPrices: Record<string, Record<string, string>> } };
+      calculationResult: { film: { unitPrice: string } };
+    };
+    expect(payload.calculationRequest.parameters.filmUnitPrices.lte570["500"]).toBe("348.5");
+    expect(payload.calculationResult.film.unitPrice).toBe("348.5");
   });
 
   it("accepts only the canonical portal session header for calculation", async () => {
