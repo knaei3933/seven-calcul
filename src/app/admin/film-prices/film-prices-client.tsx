@@ -92,7 +92,7 @@ const K_FIELD_LABELS: Record<GravureKSourceField, string> = {
   newCopperPlatePriceKrw: "新規銅版単価 (KRW)",
   copperPlateWidthExtraMm: "銅版幅の余白 (mm)",
   copperPlateMinimumDiameterMm: "銅版最小直径 (mm)",
-  krwPer100Yen: "100円あたりKRW",
+  krwPer100Yen: "為替レート（100円＝〇ウォン）",
   deliverablePatternLengthM: "納品パターン長 (m)",
   productionPatternLengthM: "製造パターン長 (m)",
   overseasShippingUnitM: "海外輸送単位 (m)",
@@ -106,8 +106,9 @@ const K_FIELD_LABELS: Record<GravureKSourceField, string> = {
 };
 
 const K_GROUPS: Array<{ title: string; fields: GravureKSourceField[] }> = [
+  { title: "為替レート（100円あたりウォン）", fields: ["krwPer100Yen"] },
   { title: "材料・加工（KRWソース）", fields: ["petPriceKrwPerKg", "alPriceKrwPerKg", "lldpePriceKrwPerKg", "printingPriceKrwPerM", "laminationPriceKrwPerMWithAl", "laminationPriceKrwPerMWithoutAl"] },
-  { title: "銅版・パターン", fields: ["newCopperPlatePriceKrw", "copperPlateWidthExtraMm", "copperPlateMinimumDiameterMm", "krwPer100Yen", "deliverablePatternLengthM", "productionPatternLengthM"] },
+  { title: "銅版・パターン", fields: ["newCopperPlatePriceKrw", "copperPlateWidthExtraMm", "copperPlateMinimumDiameterMm", "deliverablePatternLengthM", "productionPatternLengthM"] },
   { title: "物流・レート", fields: ["overseasShippingUnitM", "overseasShippingPerTripYen", "manufacturerMarginRate", "customsRate"] },
   { title: "小判幅ルール", fields: ["smallWidthThresholdMm", "smallWidthOrderPatternLengthM", "smallWidthProductionPatternLengthM", "smallWidthManufacturerUnitPriceKrwPerM"] },
 ];
@@ -208,7 +209,7 @@ const defaultKForm = (): KFormState => ({
     petPriceKrwPerKg: "4300", alPriceKrwPerKg: "10500", lldpePriceKrwPerKg: "4500",
     printingPriceKrwPerM: "19", laminationPriceKrwPerMWithAl: "80", laminationPriceKrwPerMWithoutAl: "65",
     newCopperPlatePriceKrw: "50", copperPlateWidthExtraMm: "100", copperPlateMinimumDiameterMm: "420",
-    krwPer100Yen: "850", deliverablePatternLengthM: "5500", productionPatternLengthM: "6000",
+    krwPer100Yen: "800", deliverablePatternLengthM: "5500", productionPatternLengthM: "6000",
     overseasShippingUnitM: "500", overseasShippingPerTripYen: "11000", manufacturerMarginRate: "0.20",
     customsRate: "0.05", smallWidthThresholdMm: "50", smallWidthOrderPatternLengthM: "11000",
     smallWidthProductionPatternLengthM: "12000", smallWidthManufacturerUnitPriceKrwPerM: "410",
@@ -499,12 +500,19 @@ export default function FilmPricesClient() {
           <div className="rules-grid">
             <div className="rule-card">
               <h3>{kForm.supersedeId ? `Kセット差し替え #${kForm.supersedeId}` : "新しいKパラメータセットを作成"}</h3>
-              <div className="calc-inputs">
-                {K_GROUPS.flatMap((group) => group.fields.map((field) => (
-                  <label key={field}>{K_FIELD_LABELS[field]}
-                    <input inputMode="decimal" value={kForm.source[field]} onChange={(e) => setKForm((old) => ({ ...old, source: { ...old.source, [field]: e.target.value } }))} />
-                  </label>
-                )))}
+              <div className="k-source-groups">
+                {K_GROUPS.map((group) => (
+                  <section className="k-source-group" key={group.title}>
+                    <h4>{group.title}</h4>
+                    <div className="calc-inputs">
+                      {group.fields.map((field) => (
+                        <label key={field}>{K_FIELD_LABELS[field]}
+                          <input inputMode="decimal" value={kForm.source[field]} onChange={(e) => setKForm((old) => ({ ...old, source: { ...old.source, [field]: e.target.value } }))} />
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+                ))}
                 <label>適用開始日（JST） <input type="date" value={kForm.effectiveFrom} onChange={(e) => setKForm((old) => ({ ...old, effectiveFrom: e.target.value }))} /></label>
                 <label>適用終了日（JST・任意） <input type="date" value={kForm.effectiveTo} onChange={(e) => setKForm((old) => ({ ...old, effectiveTo: e.target.value }))} /></label>
                 <label>メモ <input value={kForm.memo} onChange={(e) => setKForm((old) => ({ ...old, memo: e.target.value }))} /></label>

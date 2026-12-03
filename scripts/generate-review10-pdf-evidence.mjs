@@ -11,6 +11,7 @@ function calculationInput({ sale, skuCount = 1, chamberCount = 1, liquidCount = 
   const quantities = Array.from({ length: skuCount }, (_, index) => Math.floor(10000 / skuCount));
   const bulkUnitPrice = sale ? "1" : "0";
   const liquidIndexFor = (skuIndex, roomIndex) => {
+    if (liquidCount === chamberCount) return roomIndex % liquidCount;
     if (skuCount >= liquidCount) return skuIndex % liquidCount;
     return (skuIndex * chamberCount + roomIndex) % liquidCount;
   };
@@ -60,7 +61,7 @@ function draftFromCalculation({ sale, skuCount, chamberCount }, result, setupCos
     ? String(bulkCost / bulkUsage)
     : "0";
   return {
-    quotationNumber: `R12-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
+    quotationNumber: `R13-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
     revisionOf: "",
     issueDate: new Date().toISOString().slice(0, 10),
     validUntil: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -178,10 +179,11 @@ function draftFromCalculation({ sale, skuCount, chamberCount }, result, setupCos
 }
 
 const scenarios = [
-  { name: "v12-a-sku1", options: { sale: true } },
-  { name: "v12-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
-  { name: "v12-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 40 } },
-  { name: "v12-d-supply", options: { sale: false } },
+  { name: "v13-a-sku1", options: { sale: true } },
+  { name: "v13-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
+  { name: "v13-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 4 } },
+  { name: "v13-d-supply", options: { sale: false } },
+  { name: "v13-e-two-bulk-rooms", options: { sale: true, skuCount: 1, chamberCount: 2, liquidCount: 2 } },
 ];
 
 await mkdir(outputDirectory, { recursive: true });
@@ -240,8 +242,9 @@ for (const scenario of scenarios) {
   }, JSON.stringify(draftFromCalculation(options, result, input.spec.setupCost)));
   await page.goto("/quote", { waitUntil: "domcontentloaded" });
   await page.waitForFunction((expected) => {
-    return document.querySelector('[data-testid="filling-spec"]')?.textContent?.includes(expected) ?? false;
-  }, `${result.fillMlPerChamber}g/室`, { timeout: 10000 });
+    return (document.querySelector('[data-testid="filling-spec-summary"]')?.textContent?.includes(expected) ?? false)
+      || Boolean(document.querySelector('[data-testid="room-summary"]'));
+  }, `${result.totalFillMlPerPouch}g/枚`, { timeout: 10000 });
   await page.waitForSelector(".price-card", { timeout: 10000 });
   await page.waitForFunction(() => Boolean(document.querySelector(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale")), undefined, { timeout: 10000 });
   const fitScale = Number(await page.evaluate(() => document.querySelector(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale")));

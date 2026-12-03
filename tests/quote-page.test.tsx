@@ -509,7 +509,9 @@ describe("quotation page stale draft", () => {
     }));
     render(<QuotePage />);
 
-    expect(screen.getByTestId("filling-spec")).toHaveTextContent("合計 52g/枚");
+    expect(screen.getByTestId("filling-spec-summary")).toHaveTextContent("＝ 40g/枚");
+    expect(screen.getByTestId("room-summary")).toHaveTextContent("室1 Serum A 10g");
+    expect(screen.getByTestId("room-summary")).toHaveTextContent("室2 Water B 30g");
     expect(screen.getByTestId("filling-spec")).not.toHaveTextContent("SKU-A 1室:");
   });
 

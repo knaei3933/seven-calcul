@@ -31,7 +31,7 @@ export const GRAVURE_ROLL_DEFAULTS_KRW = {
   smallWidthOrderPatternLengthM: "11000",
   smallWidthProductionPatternLengthM: "12000",
   smallWidthManufacturerUnitPriceKRWPerM: "410",
-  krwPer100Yen: "850",
+  krwPer100Yen: "800",
 } as const;
 
 const krwToYen = (value: string | number | Decimal, krwPer100Yen: string | number | Decimal) =>

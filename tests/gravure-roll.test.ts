@@ -34,15 +34,15 @@ describe("gravure roll calculation", () => {
     );
   });
 
-  it("converts external KRW formula to JPY at 100 yen = 850 KRW", () => {
+  it("converts external KRW formula to JPY at 100 yen = 800 KRW", () => {
     const krw = calculateGravureRollCostKRW(baseInput);
     const jpy = calculateGravureRollCost({
       ...baseInput,
       quantity: "10000",
       parameters: defaultGravureRollParameters(),
     });
-    expect(Number(jpy.filmCostYen)).toBeCloseTo(Number(krw.filmCostKRW) * 100 / 850, 4);
-    const calculatedPerColorYen = Math.ceil(Number(krw.copperPlateCostKRW) / baseInput.colors * 100 / 850);
+    expect(Number(jpy.filmCostYen)).toBeCloseTo(Number(krw.filmCostKRW) * 100 / 800, 4);
+    const calculatedPerColorYen = Math.ceil(Number(krw.copperPlateCostKRW) / baseInput.colors * 100 / 800);
     const expectedPerColorYen = Number(Decimal.max("32000", calculatedPerColorYen));
     expect(jpy.copperPlateCount).toBe(baseInput.colors);
     expect(Number(jpy.copperPlateUnitPriceYen)).toBe(expectedPerColorYen);
@@ -124,7 +124,7 @@ describe("gravure roll calculation", () => {
     expect(result.printingCostYen).toBe("0");
     expect(result.laminationCostYen).toBe("0");
     expect(result.manufacturerMarginCostYen).toBe("0");
-    expect(Number(result.filmCostYen)).toBeCloseTo(410 * 12000 * 100 / 850, 8);
+    expect(Number(result.filmCostYen)).toBeCloseTo(410 * 12000 * 100 / 800, 8);
     expect(result.shippingTrips).toBe(22);
   });
 });

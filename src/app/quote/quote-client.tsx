@@ -360,6 +360,99 @@ const defaultQuote: QuoteForm = {
 
 const CUSTOMER_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+type FillingRoom = {
+  position: number;
+  liquidName: string;
+  fillMl: string;
+};
+
+type FillingSpecDisplay = {
+  summary: string;
+  roomUnits: string[];
+  roomGrid: boolean;
+};
+
+function fillingRoomSignature(room: FillingRoom): string {
+  return `${room.liquidName.trim()}\u0000${D(room.fillMl).toString()}`;
+}
+
+function buildFillingSpecDisplay(
+  snapshot: CalculationChecklistSnapshot,
+  displaySkuName: (index: number, fallback: string) => string,
+): FillingSpecDisplay {
+  const method = snapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填";
+  const suffix = `（${method}・gは比重1で換算）`;
+  const skuRoomSets = (snapshot.chambersBySku ?? []).map((rooms, index) => ({ rooms, index }));
+  const roomSets = skuRoomSets.some(({ rooms }) => rooms.length > 0)
+    ? skuRoomSets.filter(({ rooms }) => rooms.length > 0)
+    : snapshot.chambers?.length
+      ? [{ rooms: snapshot.chambers as FillingRoom[], index: null as number | null }]
+      : [];
+  const hasRoomVariation = roomSets.some(({ rooms }) => (
+    new Set(rooms.map((room) => fillingRoomSignature(room as FillingRoom))).size > 1
+  ));
+
+  if (!hasRoomVariation) {
+    const fills = snapshot.skus?.map((sku) => sku.fillMlPerChamber) ?? [];
+    const quantities = snapshot.skus?.map((sku) => sku.quantity) ?? [];
+    const uniformFill = fills.length > 0 && fills.every((fill) => fill === fills[0])
+      ? fills[0]
+      : null;
+    const weightedFillPerPouch = fills.length === quantities.length && quantities.length > 0
+      ? sum(fills.map((fill, index) => D(fill).times(D(quantities[index]))))
+        .div(sum(quantities.map((quantity) => D(quantity))))
+        .times(snapshot.connectedChambers)
+      : null;
+    const totalFill = formatNumber(weightedFillPerPouch?.toString() ?? snapshot.totalFillMlPerPouch);
+    return {
+      summary: `合計 ${totalFill}g/枚${suffix}`,
+      roomUnits: [],
+      roomGrid: false,
+    };
+  }
+
+  const configurationGroups = new Map<string, {
+    rooms: FillingRoom[];
+    skuIndexes: Array<number | null>;
+  }>();
+  for (const { rooms, index } of roomSets) {
+    const fillingRooms = rooms.map((room) => room as FillingRoom);
+    const signature = fillingRooms.map(fillingRoomSignature).join("\u0001");
+    const group = configurationGroups.get(signature) ?? { rooms: fillingRooms, skuIndexes: [] };
+    group.skuIndexes.push(index);
+    configurationGroups.set(signature, group);
+  }
+  const configurations = Array.from(configurationGroups.values());
+
+  if (configurations.length === 1) {
+    const [configuration] = configurations;
+    const roomUnits = configuration!.rooms.map((room) => (
+      `室${room.position} ${room.liquidName.trim() || `液${room.position}`} ${formatNumber(room.fillMl)}g`
+    ));
+    const totalFill = sum(configuration!.rooms.map((room) => D(room.fillMl))).toString();
+    return {
+      summary: `＝ ${formatNumber(totalFill)}g/枚${suffix}`,
+      roomUnits,
+      roomGrid: false,
+    };
+  }
+
+  const roomUnits = configurations.flatMap((configuration, configurationIndex) => {
+    const names = configuration.skuIndexes
+      .filter((index): index is number => index !== null)
+      .map((index, order) => displaySkuName(index, snapshot.skus?.[index]?.name || `構成${order + 1}`));
+    const label = names.length ? `構成${configurationIndex + 1}（${[...new Set(names)].join("・")}）・` : "共通構成・";
+    return configuration.rooms.map((room) => (
+      `${label}室${room.position} ${room.liquidName.trim() || `液${room.position}`} ${formatNumber(room.fillMl)}g`
+    ));
+  });
+  return {
+    summary: `SKU構成により1枚あたりの充填量が異なります${suffix}`,
+    roomUnits,
+    roomGrid: true,
+  };
+}
+
 const DEFAULT_OWNER_PROFILE = quotationOwnerProfile("seven")!;
 const SEVEN_BULK_SAMPLE_NOTE = "初回製作時は、バルクサンプルを株式会社セブン化学 責任技術者：福井　健二 宛にご送付ください。";
 function quoteFormDefaults(profile: QuoteOwnerProfile | null | undefined): QuoteForm {
@@ -1562,6 +1655,9 @@ export default function PrintableQuotationPage({
       `${bulkDisplayName(index, sku.name)} ${formatNumber(sku.quantity)}枚`
     ))
     : [];
+  const fillingSpecDisplay = calculationChecklistSnapshot
+    ? buildFillingSpecDisplay(calculationChecklistSnapshot, bulkDisplayName)
+    : null;
   const combineInitialFees = Boolean(shownTotals
     && D(shownTotals.copperAmount).gt(0)
     && D(shownTotals.setupAmount).gt(0)
@@ -2279,23 +2375,16 @@ export default function PrintableQuotationPage({
                 </dd>
               </div>
               <div><dt>数量</dt><dd><EditableText value={numberDisplay(form.quantity)} label="見積数量" className="money" onCommit={commitQuantity} /> 枚</dd></div>
-              <div><dt>充填仕様</dt><dd className="compact-list" data-testid="filling-spec">{calculationChecklistSnapshot ? (
+              <div><dt>充填仕様</dt><dd className="compact-list" data-testid="filling-spec">{fillingSpecDisplay ? (
                 <>
-                {(() => {
-                  const fills = calculationChecklistSnapshot.skus?.map((sku) => sku.fillMlPerChamber) ?? [];
-                  const quantities = calculationChecklistSnapshot.skus?.map((sku) => sku.quantity) ?? [];
-                  const uniformFill = fills.length > 0 && fills.every((fill) => fill === fills[0])
-                    ? fills[0]
-                    : null;
-                  const weightedFillPerPouch = fills.length === quantities.length && quantities.length > 0
-                    ? sum(fills.map((fill, index) => D(fill).times(D(quantities[index])))).div(sum(quantities.map((quantity) => D(quantity)))).times(calculationChecklistSnapshot.connectedChambers)
-                    : null;
-                  const fillSummary = uniformFill
-                    ? `${formatNumber(uniformFill)}g/室 × ${calculationChecklistSnapshot.connectedChambers}室 ＝ ${formatNumber(D(uniformFill).times(calculationChecklistSnapshot.connectedChambers).toString())}g/枚`
-                    : `合計 ${formatNumber(weightedFillPerPouch?.toString() ?? calculationChecklistSnapshot.totalFillMlPerPouch)}g/枚`;
-                  const method = calculationChecklistSnapshot.fillingMethod === "pressure" ? "加圧充填" : "ホッパ充填";
-                  return `${fillSummary}（${method}・gは比重1で換算）`;
-                })()}
+                <span data-testid="filling-spec-summary">{fillingSpecDisplay.summary}</span>
+                {fillingSpecDisplay.roomUnits.length ? (
+                  <small className={fillingSpecDisplay.roomGrid ? "liquid-summary-grid" : undefined} data-testid="room-summary">
+                    {fillingSpecDisplay.roomUnits.map((unit, index) => (
+                      <span className="summary-unit" key={`room-${unit}-${index}`}>{unit}</span>
+                    ))}
+                  </small>
+                ) : null}
                 {liquidSummaryUnits.length ? (
                   <small className="liquid-summary-grid" data-testid="liquid-summary">
                     {liquidSummaryUnits.map((unit, index) => (

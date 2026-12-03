@@ -603,7 +603,7 @@ describe("quotation UI", () => {
     expect(screen.getByTestId("candidate-Y-copper")).toHaveTextContent("銅版費 +￥120,960");
     expect(screen.getByTestId("candidate-Y-all-in-delta")).toHaveTextContent("-￥23,024");
     expect(screen.getByTestId("comparison-K")).toHaveTextContent("50,000枚");
-    expect(screen.getByTestId("comparison-K")).toHaveTextContent("￥856,514");
+    expect(screen.getByTestId("comparison-K")).toHaveTextContent("￥883,621");
     expect(screen.getByTestId("comparison-K")).toHaveTextContent("製作可能数は顧客発注の4.1倍／在庫リスク");
     expect(screen.getByTestId("candidate-K-risk")).toHaveTextContent("製作可能数は顧客発注の4.1倍／在庫リスク");
   });

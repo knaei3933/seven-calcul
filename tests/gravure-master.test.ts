@@ -239,7 +239,7 @@ describe("gravure master foundation", () => {
     expect(Object.keys(source).sort()).toEqual([...GRAVURE_K_SOURCE_FIELDS].sort());
     const derived = deriveGravureKParameters(source);
     expect(derived).toEqual(defaultGravureRollParameters());
-    expect(derived.petUnitPriceYenPerKg).toBe("505.8823529411764705882352941176470588235");
+    expect(derived.petUnitPriceYenPerKg).toBe("537.5");
     await createGravureKMasterRow({
       source: { ...source, petPriceKrwPerKg: "5000", krwPer100Yen: "500" },
       effectiveFrom: "2026-10-01",

@@ -315,7 +315,7 @@ describe("print recommendation engine", () => {
     expect(domestic!.copperPlateTotalYen).toBe("120960");
     expect(Number(domestic!.allInTotalCostYen)).toBeCloseTo(549646.8, 3);
     expect(Number(domestic!.allInDeltaYen)).toBeCloseTo(-23024, 8);
-    expect(Number(korea!.allInTotalCostYen)).toBeCloseTo(856513.8, 1);
+    expect(Number(korea!.allInTotalCostYen)).toBeCloseTo(883620.8, 1);
     expect(korea!.adjustedQuantity).toBe("50000");
     expect(korea!.capacityQuantity).toBe("206249");
 
