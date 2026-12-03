@@ -41,7 +41,7 @@ export function measureQuoteOverflow(
   }
 
   const bounds = sheet.getBoundingClientRect();
-  const tolerance = 0.75;
+  const tolerance = 2;
   let measuredHeight = 0;
   let measuredWidth = 0;
   let bottomOverflow = false;

@@ -240,7 +240,7 @@ export async function POST(request: Request): Promise<Response> {
       .a4-sheet { font-family: "Noto Sans JP", "NotoSansJP", sans-serif !important; font-variant-numeric: tabular-nums !important; }
       .terms .notes .sheet-editable { white-space: normal !important; }
       @media print {
-        .price-highlight { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+        .price-highlight { grid-template-columns: 1.15fr 1.15fr .85fr .85fr !important; }
       }
     `;
     if (!html.includes("</head>")) {
@@ -280,7 +280,7 @@ export async function POST(request: Request): Promise<Response> {
       return NextResponse.json({
         error: "quotation_pdf_overflow",
         message: overflow.priceBoxOverflow || overflow.sectionOverlap
-          ? `${OVERFLOW_MESSAGE}（価格ボックスと明細表の重なりを検知しました。）`
+          ? `${OVERFLOW_MESSAGE}（価格ボックス=${overflow.priceBoxOverflow ? "検知" : "なし"}／明細表=${overflow.sectionOverlap ? "検知" : "なし"}）`
           : overflow.rightOverflow
           ? `${OVERFLOW_MESSAGE}（内容幅 ${Math.ceil(overflow.measuredWidth)}px / A4幅 ${A4_WIDTH_PX}px）`
           : `${OVERFLOW_MESSAGE}（内容高さ ${Math.ceil(overflow.measuredHeight)}px / A4 ${A4_HEIGHT_PX}px）`,

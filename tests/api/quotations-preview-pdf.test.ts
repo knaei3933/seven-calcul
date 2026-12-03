@@ -278,7 +278,7 @@ describe("quotation preview PDF API", () => {
     expect(response.status).toBe(422);
     await expect(response.json()).resolves.toMatchObject({
       error: "quotation_pdf_overflow",
-      message: expect.stringContaining("価格ボックスと明細表の重なり"),
+      message: expect.stringContaining("価格ボックス=検知"),
     });
   });
 });

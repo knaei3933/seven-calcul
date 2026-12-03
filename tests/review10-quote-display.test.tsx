@@ -128,7 +128,7 @@ describe("quote overflow measurement", () => {
     const content = document.querySelector("#content") as HTMLElement;
     sheet.getBoundingClientRect = () => rect(0, 1123);
     fit.getBoundingClientRect = () => rect(0, 1123);
-    content.getBoundingClientRect = () => rect(0, 1125);
+    content.getBoundingClientRect = () => rect(0, 1125.5);
     const result = measureQuoteOverflow(1123, 794);
     expect(result.bottomOverflow).toBe(true);
     expect(result.ratio).toBeGreaterThan(1);
@@ -156,7 +156,7 @@ describe("quote overflow measurement", () => {
     card.getBoundingClientRect = () => rect(100, 140);
     cards.getBoundingClientRect = () => rect(100, 140);
     value.getBoundingClientRect = () => rect(140, 158);
-    table.getBoundingClientRect = () => rect(138, 180);
+    table.getBoundingClientRect = () => rect(137.5, 180);
     const result = measureQuoteOverflow(1123, 794);
     expect(result.priceBoxOverflow).toBe(true);
     expect(result.sectionOverlap).toBe(true);

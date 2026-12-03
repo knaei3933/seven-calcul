@@ -60,7 +60,7 @@ function draftFromCalculation({ sale, skuCount, chamberCount }, result, setupCos
     ? String(bulkCost / bulkUsage)
     : "0";
   return {
-    quotationNumber: `R11-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
+    quotationNumber: `R12-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
     revisionOf: "",
     issueDate: new Date().toISOString().slice(0, 10),
     validUntil: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -178,10 +178,10 @@ function draftFromCalculation({ sale, skuCount, chamberCount }, result, setupCos
 }
 
 const scenarios = [
-  { name: "v11-a-sku1", options: { sale: true } },
-  { name: "v11-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
-  { name: "v11-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 40 } },
-  { name: "v11-d-supply", options: { sale: false } },
+  { name: "v12-a-sku1", options: { sale: true } },
+  { name: "v12-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
+  { name: "v12-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 40 } },
+  { name: "v12-d-supply", options: { sale: false } },
 ];
 
 await mkdir(outputDirectory, { recursive: true });
@@ -242,6 +242,7 @@ for (const scenario of scenarios) {
   await page.waitForFunction((expected) => {
     return document.querySelector('[data-testid="filling-spec"]')?.textContent?.includes(expected) ?? false;
   }, `${result.fillMlPerChamber}g/室`, { timeout: 10000 });
+  await page.waitForSelector(".price-card", { timeout: 10000 });
   await page.waitForFunction(() => Boolean(document.querySelector(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale")), undefined, { timeout: 10000 });
   const fitScale = Number(await page.evaluate(() => document.querySelector(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale")));
   console.error(scenario.name, "fitScale", fitScale);

@@ -8,6 +8,33 @@ test.describe("quote PDF single-page fit", () => {
   test("default quotation prints on one A4 page", async ({ page }) => {
     await page.goto("/quote");
     await expect(page.locator("#quote-preview")).toBeVisible();
+    const layout = await page.evaluate(() => {
+      const isHorizontallyWhole = (node: Element) => node.scrollWidth <= node.clientWidth + 0.5;
+      const cards = Array.from(document.querySelectorAll<HTMLElement>(".price-card"));
+      const valueRows = Array.from(document.querySelectorAll<HTMLElement>(".price-value-row"));
+      const valueRowGroups = new Map<number, number[]>();
+      for (const row of valueRows) {
+        const top = Math.round(row.getBoundingClientRect().top / 4) * 4;
+        valueRowGroups.set(top, [...(valueRowGroups.get(top) ?? []), row.getBoundingClientRect().bottom]);
+      }
+      const cardChildren = cards.flatMap((card) => Array.from(card.querySelectorAll("*")).map((node) => ({
+        label: node.className || node.tagName,
+        overflowBottom: node.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom,
+        overflowRight: node.getBoundingClientRect().right - card.getBoundingClientRect().right,
+      })));
+      return {
+        specLabelsWhole: Array.from(document.querySelectorAll<HTMLElement>(".quote-spec dt")).every(isHorizontallyWhole),
+        priceLabelsWhole: Array.from(document.querySelectorAll<HTMLElement>(".price-label, .price-condition")).every(isHorizontallyWhole),
+        cardHeights: cards.map((card) => Number(card.getBoundingClientRect().height.toFixed(2))),
+        valueBottomSpreads: Array.from(valueRowGroups.values()).map((bottoms) => Math.max(...bottoms) - Math.min(...bottoms)),
+        priceChildrenOutside: cardChildren.filter((entry) => entry.overflowBottom > 2 || entry.overflowRight > 2),
+      };
+    });
+    expect(layout.specLabelsWhole).toBe(true);
+    expect(layout.priceLabelsWhole).toBe(true);
+    expect(layout.priceChildrenOutside).toEqual([]);
+    expect(new Set(layout.cardHeights).size).toBe(1);
+    expect(layout.valueBottomSpreads.every((spread) => spread <= 1.5)).toBe(true);
     const pdf = await page.pdf({ format: "A4", printBackground: true });
     const pages = countPdfPages(pdf);
     console.log("[default] pdf pages:", pages);
