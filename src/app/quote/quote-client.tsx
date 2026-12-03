@@ -2377,9 +2377,23 @@ export default function PrintableQuotationPage({
               <div><dt>数量</dt><dd><EditableText value={numberDisplay(form.quantity)} label="見積数量" className="money" onCommit={commitQuantity} /> 枚</dd></div>
               <div><dt>充填仕様</dt><dd className="compact-list" data-testid="filling-spec">{fillingSpecDisplay ? (
                 <>
-                <span data-testid="filling-spec-summary">{fillingSpecDisplay.summary}</span>
-                {fillingSpecDisplay.roomUnits.length ? (
-                  <small className={fillingSpecDisplay.roomGrid ? "liquid-summary-grid" : undefined} data-testid="room-summary">
+                {!fillingSpecDisplay.roomGrid && fillingSpecDisplay.roomUnits.length ? (
+                  <>
+                    <small data-testid="room-summary">
+                      {fillingSpecDisplay.roomUnits.map((unit, index) => (
+                        <span className="summary-unit" key={`room-${unit}-${index}`}>
+                          {unit}
+                          {index < fillingSpecDisplay.roomUnits.length - 1 ? " ／" : ""}
+                        </span>
+                      ))}
+                    </small>
+                    <span data-testid="filling-spec-summary">{fillingSpecDisplay.summary}</span>
+                  </>
+                ) : (
+                  <span data-testid="filling-spec-summary">{fillingSpecDisplay.summary}</span>
+                )}
+                {fillingSpecDisplay.roomGrid && fillingSpecDisplay.roomUnits.length ? (
+                  <small className="liquid-summary-grid" data-testid="room-summary">
                     {fillingSpecDisplay.roomUnits.map((unit, index) => (
                       <span className="summary-unit" key={`room-${unit}-${index}`}>{unit}</span>
                     ))}

@@ -61,7 +61,7 @@ function draftFromCalculation({ sale, skuCount, chamberCount }, result, setupCos
     ? String(bulkCost / bulkUsage)
     : "0";
   return {
-    quotationNumber: `R13-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
+    quotationNumber: `R14-${Date.now().toString(36).toUpperCase()}-${skuCount}-${sale ? "sale" : "supply"}`,
     revisionOf: "",
     issueDate: new Date().toISOString().slice(0, 10),
     validUntil: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -179,11 +179,11 @@ function draftFromCalculation({ sale, skuCount, chamberCount }, result, setupCos
 }
 
 const scenarios = [
-  { name: "v13-a-sku1", options: { sale: true } },
-  { name: "v13-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
-  { name: "v13-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 4 } },
-  { name: "v13-d-supply", options: { sale: false } },
-  { name: "v13-e-two-bulk-rooms", options: { sale: true, skuCount: 1, chamberCount: 2, liquidCount: 2 } },
+  { name: "v14-a-sku1", options: { sale: true } },
+  { name: "v14-b-sku5-liquids2", options: { sale: true, skuCount: 5, chamberCount: 2, liquidCount: 2 } },
+  { name: "v14-c-worst", options: { sale: true, skuCount: 10, chamberCount: 4, liquidCount: 4 } },
+  { name: "v14-d-supply", options: { sale: false } },
+  { name: "v14-e-two-bulk-rooms", options: { sale: true, skuCount: 1, chamberCount: 2, liquidCount: 2 } },
 ];
 
 await mkdir(outputDirectory, { recursive: true });

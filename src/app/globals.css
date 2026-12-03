@@ -1174,9 +1174,9 @@ body:has(main.supplier-po-page) .global-header { display: none; }
 .quote-spec dt { color: #4b5563; font-weight: 700; white-space: nowrap; }
 .quote-spec dd { margin: 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .quote-spec dd.compact-list { columns: 1; }
-.quote-spec .liquid-summary-grid { display: block; margin-top: .3mm; color: #4b5563; font-size: 11pt; line-height: 1; columns: 6; column-gap: 2mm; }
+.quote-spec .liquid-summary-grid { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 1mm; row-gap: .3mm; margin-top: .3mm; color: #4b5563; font-size: 11pt; line-height: 1; }
 .quote-spec .liquid-summary-grid .summary-unit,
-.bulk-usage-liquid-total .summary-unit { display: inline-block; white-space: nowrap; break-inside: avoid; margin-right: 1mm; }
+.bulk-usage-liquid-total .summary-unit { display: inline-block; white-space: nowrap; break-inside: avoid; }
 .quote-spec .liquid-summary-grid .summary-label { display: inline-block; white-space: nowrap; margin-right: .8mm; font-weight: 700; }
 .quote-spec .sheet-editable { white-space: pre-wrap; }
 .bulk-usage-row { display: block; overflow-wrap: anywhere; }

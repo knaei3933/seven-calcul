@@ -86,9 +86,11 @@ describe("review 13 filling specification display", () => {
 
     const units = Array.from(screen.getByTestId("room-summary").querySelectorAll(".summary-unit"));
     expect(units.map((unit) => unit.textContent)).toEqual([
-      "室1 バルクA 15g",
+      "室1 バルクA 15g ／",
       "室2 バルクB 20g",
     ]);
+    expect(units[0]!.compareDocumentPosition(units[1]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(units[1]!.compareDocumentPosition(screen.getByTestId("filling-spec-summary")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId("filling-spec-summary")).toHaveTextContent("＝ 35g/枚");
     expect(screen.getByTestId("filling-spec")).not.toHaveTextContent("15g/室");
   });
