@@ -33,6 +33,7 @@ import type { PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import type { CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import type { CalculationInput } from "@/lib/calculation";
 import { serializeQuotationPreviewToHtmlDocument } from "@/lib/quote-preview-svg";
+import { formatQuoteNotesForSheet, parseQuoteNotesFromSheet } from "@/lib/quote-notes";
 
 type QuoteForm = {
   quotationNumber: string;
@@ -2637,7 +2638,17 @@ export default function PrintableQuotationPage({
           )}
 
           <section className="terms">
-            <p className="notes"><strong>備考</strong><EditableText value={form.notes ? ` ${form.notes}` : ""} label="備考" multiline onCommit={(next) => update("notes", next)} /></p>
+            <div className="notes" data-testid="quote-notes">
+              <strong className="notes-heading">備考</strong>
+              <EditableText
+                value={formatQuoteNotesForSheet(form.notes)}
+                label="備考"
+                className="notes-list"
+                multiline
+                // 改行（<br>/<div>）を失わないよう、ブラウザでは innerText から読む。
+                onCommit={(next, node) => update("notes", parseQuoteNotesFromSheet(typeof node.innerText === "string" ? node.innerText : next))}
+              />
+            </div>
           </section>
 
           <footer className="sheet-footer">

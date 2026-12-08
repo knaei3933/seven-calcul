@@ -1304,9 +1304,10 @@ body:has(main.supplier-po-page) .global-header { display: none; }
 .terms dl div { display: flex; gap: 4mm; border-bottom: 0; padding: .6mm 0; }
 .terms dt { flex: 0 0 32mm; color: #4b5563; font-weight: 700; white-space: nowrap; }
 .terms dd { margin: 0; }
-.terms .notes { margin: 0; padding: 0; border: 0; color: #374151; font-size: 11pt; line-height: 1; }
-.terms .notes strong { display: block; margin-bottom: .8mm; }
-.terms .notes .sheet-editable { display: block; column-count: 4; column-gap: 2.5mm; }
+/* 備考：1 つの枠に 1 項目 1 行で縦に並べる（段組みにしない）。改行は pre-wrap で保持する。 */
+.terms .notes { margin: 0; padding: 0; border: 0; color: #374151; font-size: 10pt; line-height: 1.3; }
+.terms .notes .notes-heading { display: block; margin-bottom: .2mm; font-size: 11pt; color: #1f2937; }
+.terms .notes .notes-list { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sheet-footer { margin-top: auto; display: grid; gap: .8mm; border-top: 1px solid #8b96a6; padding-top: .8mm; padding-bottom: .8mm; color: #4b5563; font-size: 11pt; }
 .sheet-footer p { max-width: 88mm; margin: 0; line-height: 1.3; }
 .footer-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6mm; align-items: start; }
@@ -1330,10 +1331,6 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
 }
 #quote-print-measure-host .quote-a4-fit {
   zoom: 1 !important;
-}
-#quote-print-measure-host .terms .notes .sheet-editable,
-#quote-pdf-capture-host .terms .notes .sheet-editable {
-  white-space: normal !important;
 }
 #quote-print-measure-host .price-highlight,
 #quote-pdf-capture-host .price-highlight {

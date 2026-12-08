@@ -190,6 +190,32 @@ describe("quotation page stale draft", () => {
     expect(sheet.getAllByText(/責任技術者：福井/).length).toBeGreaterThan(0);
   });
 
+  it("shows 備考 as one box with one item per line, not split into columns", async () => {
+    render(<QuotePage />);
+
+    await waitFor(() => expect(screen.getByTestId("quote-notes")).toBeVisible());
+    const preview = document.getElementById("quote-preview")!;
+    // 備考の枠は 1 つだけで、見出しの下に編集できる本文が 1 つある。
+    expect(preview.querySelectorAll(".terms")).toHaveLength(1);
+    const notes = within(screen.getByTestId("quote-notes"));
+    expect(notes.getByText("備考")).toBeVisible();
+    const body = notes.getByRole("textbox", { name: "備考" });
+    const lines = (body.textContent ?? "").split("\n");
+    expect(lines.length).toBeGreaterThanOrEqual(9);
+    expect(lines.every((line) => !line.includes("／"))).toBe(true);
+    expect(lines).toContain("・ご入金およびデータ入稿後に正式受注処理となります。");
+    expect(lines).toContain("【出来高について】");
+    expect(lines.some((line) => /^　1\. 製造工程の特性上/.test(line))).toBe(true);
+
+    // 段組み（column-count / grid）を使わず、改行を残す縦並びであること。
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync(`${process.cwd()}/src/app/globals.css`, "utf8");
+    const notesRules = css.split("\n").filter((line) => /\.terms \.notes|\.notes-list/.test(line));
+    expect(notesRules.length).toBeGreaterThan(0);
+    expect(notesRules.join("\n")).not.toMatch(/column|grid/);
+    expect(notesRules.join("\n")).toMatch(/\.notes-list \{[^}]*white-space: pre-wrap/);
+  });
+
   it("uses a three-month delivery date for gravure quotes", async () => {
     sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify({
       productSummary: "グラビア製品",

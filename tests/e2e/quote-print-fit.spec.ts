@@ -103,6 +103,60 @@ test.describe("quote PDF single-page fit", () => {
     await page.emulateMedia({ media: null });
   });
 
+  test("備考 is one box with one item per line and many lines still print on one A4 page", async ({ page }) => {
+    await page.goto("/quote");
+    await expect(page.getByTestId("quote-notes")).toBeVisible();
+    const readNotes = () => page.evaluate(() => {
+      const box = document.querySelector<HTMLElement>("#quote-preview .terms");
+      const body = document.querySelector<HTMLElement>("#quote-preview [aria-label='備考']");
+      if (!box || !body) return null;
+      const style = getComputedStyle(body);
+      // 各行の左端：段組みなら行ごとに x が大きくずれる。
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      // 行末の幅 0 の箱は除き、文字のある行の箱だけで比べる。
+      const lefts = Array.from(range.getClientRects()).filter((rect) => rect.width > 2).map((rect) => Math.round(rect.left));
+      return {
+        boxes: document.querySelectorAll("#quote-preview .terms").length,
+        columnCount: style.columnCount,
+        display: style.display,
+        fontSizePt: Number.parseFloat(style.fontSize) * 0.75,
+        lines: (body.innerText || "").split("\n").filter(Boolean),
+        leftSpread: lefts.length ? Math.max(...lefts) - Math.min(...lefts) : 0,
+        bodyInsideBox: body.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 0.5,
+      };
+    });
+    const initial = await readNotes();
+    expect(initial).not.toBeNull();
+    expect(initial!.boxes).toBe(1);
+    expect(initial!.columnCount).toBe("auto");
+    expect(initial!.display).toBe("block");
+    expect(initial!.fontSizePt).toBeGreaterThanOrEqual(9.5);
+    expect(initial!.lines.length).toBeGreaterThanOrEqual(9);
+    expect(initial!.lines.every((line) => !line.includes("／"))).toBe(true);
+    // 字下げ（全角 1 字）以内のずれだけ：4 段組みなら 40mm 以上ずれる。
+    expect(initial!.leftSpread).toBeLessThan(20);
+    expect(initial!.bodyInsideBox).toBe(true);
+
+    // シートで 1 行ずつ足して編集し、保存後も 1 行ずつ再表示される。
+    const manyLines = Array.from({ length: 18 }, (_, index) => `・追加の備考${index + 1}：検証用の文章です。`).join("\n");
+    const editor = page.locator("#quote-preview [aria-label='備考']");
+    await editor.click();
+    await page.keyboard.press("ControlOrMeta+A");
+    await page.keyboard.insertText(manyLines);
+    await editor.blur();
+    await expect.poll(async () => (await readNotes())?.lines.length ?? 0).toBe(18);
+    const edited = await readNotes();
+    expect(edited!.lines[0]).toBe("・追加の備考1：検証用の文章です。");
+    expect(edited!.leftSpread).toBeLessThan(20);
+
+    const pdf = await page.pdf({ format: "A4", printBackground: true });
+    expect(countPdfPages(pdf)).toBe(1);
+    const scale = await page.evaluate(() => Number(document.querySelector<HTMLElement>(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale") || "1"));
+    console.log("[remarks] fit scale with 18 lines:", scale);
+    expect(scale).toBeGreaterThanOrEqual(0.82);
+  });
+
   test("long-note canonical issuance PDF remains one A4 page", async ({ page }) => {
     const draft = JSON.stringify({
       customerName: "Long Issuance E2E KK",
