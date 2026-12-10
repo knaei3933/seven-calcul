@@ -487,6 +487,18 @@ export function isQuotationValidityExpired(validUntil: string, todayJapanDate?: 
   return /^\d{4}-\d{2}-\d{2}$/u.test(date) && date < today;
 }
 
+export function canReuseQuotationValidity(
+  input: Pick<QuotationRecordInput, "issueDate" | "validUntil">,
+  originalValidUntil: string,
+): boolean {
+  const originalDate = originalValidUntil.slice(0, 10);
+  const issueDate = input.issueDate.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/u.test(originalDate)
+    && input.validUntil <= originalDate
+    && !isQuotationValidityExpired(input.validUntil)
+    && (!/^\d{4}-\d{2}-\d{2}$/u.test(issueDate) || input.validUntil >= issueDate);
+}
+
 /** 送付済みで回答待ちの見積のみ自動失効する。成約・見送り等の確定履歴は変更しない。 */
 export async function expireDueQuotations(): Promise<number> {
   const db = await getDatabase();

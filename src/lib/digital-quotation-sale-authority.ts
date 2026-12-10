@@ -3,7 +3,7 @@ import { canManageDigitalFilmPrices } from "./digital-film-authority";
 import { matchesIssuedDigitalQuotationSale, readDigitalQuotationSale } from "./digital-quotation-sale";
 import { canPerformOwnerWorkflowAction } from "./quotation-access";
 import type { QuotationRecordInput } from "./quotation-shared";
-import { getQuotationByNumber, getQuotationPdfDownloadMeta, isQuotationValidityExpired } from "./quotation-store";
+import { canReuseQuotationValidity, getQuotationByNumber, getQuotationPdfDownloadMeta } from "./quotation-store";
 
 async function getIssuedDigitalSale(resultHash: string, revisionOf: unknown, user: AuthenticatedUser) {
   if (typeof revisionOf !== "string" || !revisionOf.trim()) return null;
@@ -15,10 +15,7 @@ async function getIssuedDigitalSale(resultHash: string, revisionOf: unknown, use
 
 export async function getReusableDigitalQuotationSale(input: QuotationRecordInput, revisionOf: string, user: AuthenticatedUser) {
   const original = await getIssuedDigitalSale(input.resultHash, revisionOf, user);
-  if (!original) return null;
-  const validUntil = original.validUntil.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || isQuotationValidityExpired(validUntil)
-    || input.validUntil > validUntil || isQuotationValidityExpired(input.validUntil)
+  if (!original || !canReuseQuotationValidity(input, original.validUntil)
     || !matchesIssuedDigitalQuotationSale(input, original)) return null;
   return original;
 }

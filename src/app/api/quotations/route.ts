@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import {
+  canReuseQuotationValidity,
   getQuotationByNumber,
   getQuotationPdfDownloadMeta,
   InvalidQuotationPdfError,
-  isQuotationValidityExpired,
   listQuotations,
   MAX_QUOTATION_PDF_BYTES,
   QuotationOwnershipConflictError,
@@ -319,8 +319,7 @@ async function verifyDigitalIssuance(
     const originalHash = digitalFilmPricesHash(originalPrices);
     if (!original || !canPerformOwnerWorkflowAction(user, original)
       || original.payload.printingMethod !== "digital" || original.resultHash !== input.resultHash
-      || !/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || isQuotationValidityExpired(validUntil)
-      || input.validUntil > validUntil || !isCalculationRequest(storedRequest)
+      || !canReuseQuotationValidity(input, original.validUntil) || !isCalculationRequest(storedRequest)
       || !originalHash || (pricesHash ? pricesHash !== originalHash : Boolean(storedPrices))
       || !(await getQuotationPdfDownloadMeta(original.id))) {
       return NextResponse.json({
@@ -528,14 +527,12 @@ async function applySnapshotAuthoritativeIssuance(
     const original = revision.record;
     const originalValidity = original.validUntil.slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(originalValidity)) return historicalValidityMismatch;
-    const originalSnapshot = original.payload.pricingSnapshot as { id?: unknown } | undefined;
-    const sameSnapshot = verified.snapshot.id === originalSnapshot?.id;
     if (input.validUntil > originalValidity) {
+      const originalSnapshot = original.payload.pricingSnapshot as { id?: unknown } | undefined;
       // A fresh revision may produce the same result hash when the sales price is unchanged.
-      if (sameSnapshot || !(Date.parse(verified.snapshot.createdAt) > Date.parse(revision.issuedAt))
+      if (verified.snapshot.id === originalSnapshot?.id || !(Date.parse(verified.snapshot.createdAt) > Date.parse(revision.issuedAt))
         || !(await hasCurrentGravureSnapshotMasters(verified.snapshot))) return historicalValidityMismatch;
-    } else if ((sameSnapshot || original.resultHash === input.resultHash)
-      && (input.validUntil !== originalValidity || isQuotationValidityExpired(originalValidity))) {
+    } else if (!canReuseQuotationValidity(input, originalValidity)) {
       return historicalValidityMismatch;
     }
   }
@@ -712,8 +709,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
       const persistedLegacy = !verifiedGravureSnapshotId && isPersistedLegacyGravureRecord(existing);
       if (persistedLegacy) {
-        if (revision && (input.validUntil !== revision.record.validUntil.slice(0, 10)
-          || isQuotationValidityExpired(revision.record.validUntil))) {
+        if (revision && !canReuseQuotationValidity(input, revision.record.validUntil)) {
           return NextResponse.json({
             error: historicalValidityMismatch.error, message: historicalValidityMismatch.message,
           }, { status: historicalValidityMismatch.status });

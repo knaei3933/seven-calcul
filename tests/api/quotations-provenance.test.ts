@@ -463,6 +463,7 @@ describe("quotation issuance with digital film master prices", () => {
       [{ ...revision, payload: { ...revision.payload, revisionOf: draft.quotationNumber } }, authorSession.token],
       [{ ...revision, validUntil: expired.validUntil, payload: { ...revision.payload, revisionOf: expired.quotationNumber } }, authorSession.token],
       [{ ...revision, validUntil: "2099-10-16" }, authorSession.token],
+      [{ ...revision, issueDate: "2099-10-16 09:00:00" }, authorSession.token],
       [{ ...revision, payload: changedLine }, authorSession.token],
       [otherMargin, authorSession.token],
     ] as const) {
