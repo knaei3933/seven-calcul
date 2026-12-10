@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { calculatePouchCost } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
 import { defaultGravureRollParameters } from "@/lib/gravure-roll";
@@ -17,6 +17,8 @@ process.env.ADMIN_EMAIL = "admin@provenance.test";
 process.env.ADMIN_PASSWORD = "admin-provenance-password";
 process.env.ADMIN_NAME = "Provenance Admin";
 const { POST } = await import("@/app/api/quotations/route");
+const { POST: calculatePost } = await import("@/app/api/calculate/route");
+const { upsertFilmPrice } = await import("@/lib/film-price-store");
 const { createSession } = await import("@/lib/auth-store");
 const { createUser } = await import("@/lib/auth-store");
 
@@ -129,16 +131,16 @@ const gravureDraft = buildQuotationDraft(gravureResult, {
   calculationRequest: gravureRequest,
 });
 
-function draftFor(result: CostResult, request: CalculationInput): QuotationDraft {
+function draftFor(result: CostResult, request: CalculationInput, targetMargin = "0.3"): QuotationDraft {
   return buildQuotationDraft(result, {
     quotationNumber: "",
     sourceHash: result.audit.resultJsonSha256,
     resultHash: result.audit.resultJsonSha256,
     widthMm: "50",
     lengthMm: "90",
-    connected: "1",
+    connected: String(result.connectedChambers),
     skuNames: ["Provenance"],
-    targetMargin: "0.3",
+    targetMargin,
     printingMethod: result.printingMethod,
     filmComposition: "PET12+AL7+PET12+LLDPE50",
     webWidthMm: 999,
@@ -177,7 +179,7 @@ function quotationBody(
     customerName: "プロビナンス株式会社",
     customerContact: "担当者",
     productName: "プロビナンス",
-    sizeSummary: "50×90mm / 1連",
+    sizeSummary: draft.sizeSummary,
     quantity: draft.quantity,
     fillingCostPerPiece: draft.fillingCostPerPiece,
     filmCostPerPiece: draft.filmCostPerPiece,
@@ -226,6 +228,58 @@ function issuanceRequest(body: unknown): Request {
 async function post(body: unknown): Promise<Response> {
   return POST(issuanceRequest(body));
 }
+
+describe("quotation issuance with digital film master prices", () => {
+  const masterPrices = { "500": "380", "1000": "330", "1500": "300" };
+
+  beforeAll(async () => {
+    for (const [tier, unitPriceYenPerM] of Object.entries(masterPrices)) {
+      await upsertFilmPrice({ band: "lte570", tier, unitPriceYenPerM, effectiveFrom: "2020-01-01", memo: "" }, author.name);
+    }
+  });
+
+  async function calculate(request: CalculationInput): Promise<CostResult> {
+    const response = await calculatePost(new Request("http://localhost/api/calculate", {
+      method: "POST",
+      headers: { cookie: `pouch_session=${authorSession.token}`, "content-type": "application/json" },
+      body: JSON.stringify(request),
+    }));
+    expect(response.status).toBe(200);
+    return (await response.json()).result;
+  }
+
+  it.each([
+    { chambers: 1, margin: "0.3", useCandidate: true },
+    { chambers: 1, margin: "0.35", useCandidate: true },
+    { chambers: 2, margin: "0.3", useCandidate: true },
+    { chambers: 2, margin: "0.35", useCandidate: true },
+    { chambers: 2, margin: "0.35", useCandidate: false },
+  ] as const)("issues $chambers chambers at margin $margin (D plan: $useCandidate)", async ({ chambers, margin, useCandidate }) => {
+    const { filmUnitPrices: _masterPrices, ...parameters } = defaultParameters;
+    const request: CalculationInput = {
+      ...originalRequest,
+      spec: { ...spec, connectedChambers: chambers },
+      parameters,
+      selectedCandidateTargetMargins: ["0.25", "0.3", "0.35", "0.4"],
+    };
+    const original = await calculate(request);
+    const selected = original.recommendationCandidates?.find(({ route }) => route === "D");
+    expect(selected).toBeDefined();
+    const issueRequest = useCandidate ? { ...request, selectedCandidateId: selected!.id } : request;
+    const result = useCandidate ? await calculate(issueRequest) : original;
+    const fallbackResult = calculatePouchCost(issueRequest);
+    expect(result.film.filmTotal).not.toBe(fallbackResult.film.filmTotal);
+    expect(result.audit.resultJsonSha256).not.toBe(fallbackResult.audit.resultJsonSha256);
+    const draft = draftFor(result, issueRequest, margin);
+    const response = await post(quotationBody(`S7-DIGITAL-MASTER-${chambers}-${margin}-${useCandidate}`, draft, result));
+    const body = await response.json();
+    expect(response.status, `${body.error ?? ""} (film totals ${result.film.filmTotal} / ${fallbackResult.film.filmTotal})`).toBe(201);
+    expect(body.pdf.saved).toBe(true);
+    expect(body.record.resultHash).toBe(result.audit.resultJsonSha256);
+    expect(body.record.targetMargin).toBe(margin);
+    expect(body.record.payload.calculationRequest.parameters.filmUnitPrices.lte570).toEqual(masterPrices);
+  });
+});
 
 describe("quotation calculation provenance", () => {
   it("accepts a selected request whose recomputation matches immutable artifacts", async () => {

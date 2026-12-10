@@ -15,13 +15,17 @@ type QuoteOverflowBudget = {
   budgetWidthPx?: number;
 };
 
-export function measureQuoteOverflowInPage({ budgetHeightPx, budgetWidthPx = Number.POSITIVE_INFINITY }: QuoteOverflowBudget): QuoteOverflowResult {
-  return measureQuoteOverflow(budgetHeightPx, budgetWidthPx, document);
-}
-
 export function measureQuoteOverflow(
   budgetHeightPx: number,
-  budgetWidthPx = Number.POSITIVE_INFINITY,
+  budgetWidthPx?: number,
+  root: ParentNode = document,
+): QuoteOverflowResult {
+  return measureQuoteOverflowInPage({ budgetHeightPx, budgetWidthPx }, root);
+}
+
+// The PDF renderer serializes this function and runs it in the page.
+export function measureQuoteOverflowInPage(
+  { budgetHeightPx, budgetWidthPx = Number.POSITIVE_INFINITY }: QuoteOverflowBudget,
   root: ParentNode = document,
 ): QuoteOverflowResult {
   const fit = root.querySelector<HTMLElement>(".quote-a4-fit");
