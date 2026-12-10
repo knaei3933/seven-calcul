@@ -1,5 +1,6 @@
 import { type Decimal, parseDecimal, roundUp1 } from "./decimal";
 import { GRAVURE_SALES_LINE_FIELDS, quotationLineTotal, quotationSalesTax, roundQuotationFilmAmount } from "./quotation-pricing";
+import type { QuotationRecord } from "./quotation-shared";
 
 const salesTotals = ["pricePerPiece", "subtotal", "tax", "grandTotal"] as const;
 const saleBasis = ["quantity", "filmOrderLengthM", "bulkUsageMl", "targetMargin", "taxRatePercent", ...salesTotals] as const;
@@ -42,11 +43,15 @@ export function mismatchedDigitalSalesDisplay(
 export type DigitalQuotationSale = {
   quotationNumber: string;
   validUntil: string;
+  revisionOf?: string;
   values: Record<SaleValue, string>;
 };
 
 /** Both sale approval and issuance use the same displayed lines and arithmetic. */
-export function readDigitalQuotationSale(raw: unknown): DigitalQuotationSale | null {
+export function readDigitalQuotationSale(
+  raw: unknown,
+  issuedQuote?: Pick<QuotationRecord, "quotationNumber" | "subtotal" | "tax" | "grandTotal" | "taxRatePercent">,
+): DigitalQuotationSale | null {
   if (raw === null || typeof raw !== "object") return null;
   const basis = raw as Record<string, unknown>;
   const { quotationNumber, validUntil } = basis;
@@ -90,12 +95,20 @@ export function readDigitalQuotationSale(raw: unknown): DigitalQuotationSale | n
     || !sale.filmPouchUnitDisplay.eq(sale.filmAmountDisplay.div(sale.quantity))
     || !sale.pricePerPiece.eq(lineTotal.div(sale.quantity))
     || !sale.subtotal.eq(subtotal)
-    || !sale.tax.eq(quotationSalesTax(subtotal, sale.taxRatePercent.div(100)))
     || !sale.grandTotal.eq(subtotal.plus(sale.tax))) return null;
 
+  let revisionOf: string | undefined;
+  if (!sale.tax.eq(quotationSalesTax(subtotal, sale.taxRatePercent.div(100)))) {
+    // Older issues could store the difference between the entered gross and the net as tax.
+    // Only the original issued tax basis qualifies, and the signature binds its quotation number.
+    const taxBasis = ["subtotal", "tax", "grandTotal", "taxRatePercent"] as const;
+    if (!issuedQuote || !taxBasis.every((field) => parseSalesDisplay(issuedQuote[field])?.eq(sale[field]))) return null;
+    revisionOf = issuedQuote.quotationNumber;
+  }
   return {
     quotationNumber,
     validUntil,
+    ...(revisionOf ? { revisionOf } : {}),
     values: Object.fromEntries(parsed.map(([field, value]) => [field, value!.toString()])) as Record<SaleValue, string>,
   };
 }

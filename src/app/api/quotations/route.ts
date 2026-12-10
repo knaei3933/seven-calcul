@@ -9,6 +9,7 @@ import {
   QuotationOwnershipConflictError,
   QuotationActionForbiddenError,
   QuotationCanonicalPdfExistsError,
+  QuotationHistoricalPriceValidityError,
   QuotationOwnerPrefixMismatchError,
   UnresolvedQuotationOwnerError,
   saveIssuedQuotation,
@@ -22,7 +23,8 @@ import {
   hasDigitalFilmPriceApproval,
   verifyDigitalSalePriceApproval,
 } from "@/lib/digital-film-authority";
-import { digitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay, readDigitalQuotationSale } from "@/lib/digital-quotation-sale";
+import { digitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay } from "@/lib/digital-quotation-sale";
+import { readIssuableDigitalQuotationSale } from "@/lib/digital-quotation-sale-authority";
 import { getIssuedGravureQuotation } from "@/lib/gravure-quotation-revision";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
@@ -350,7 +352,9 @@ async function verifyDigitalIssuance(
   const lines = digitalSalesDisplay({ ...quotation.display, setupQuantity: quotation.setupQuantity.toString() });
   const mismatched = mismatchedDigitalSalesFields(input, lines, quotation.display);
   if (mismatched.length > 0) {
-    const sale = readDigitalQuotationSale({ ...input, bulkUsageMl: result.bulkUsageMl });
+    const sale = await readIssuableDigitalQuotationSale(
+      { ...input, bulkUsageMl: result.bulkUsageMl }, input.resultHash, revisionOf, user,
+    );
     const approval = sale && verifyDigitalSalePriceApproval(approvals.sale, user, input.resultHash, sale);
     if (!approval) {
       return NextResponse.json({
@@ -429,13 +433,13 @@ function applyPersistedLegacyIssuance(input: QuotationRecordInput, existing: Quo
 }
 
 type SnapshotIssuanceOutcome =
-  | { kind: "issued" }
+  | { kind: "issued"; snapshotId: string }
   | { kind: "not_applicable" }
   | { kind: "rejected"; status: number; error: string; message: string; fields?: string[] };
 
 const historicalValidityMismatch = {
   kind: "rejected", status: 409, error: "historical_price_validity_mismatch",
-  message: "過去価格を引き継ぐ修正見積は元の有効期限を維持してください。期限を延長するには現行マスターで再計算してください。",
+  message: "過去価格を引き継ぐ場合は元の有効期限を確認してください。期限を延長するには現行マスターで再計算してください。",
 } as const;
 
 /**
@@ -585,7 +589,7 @@ async function applySnapshotAuthoritativeIssuance(
       publicProjectionHash: verified.snapshot.publicProjectionSha256,
     },
   };
-  return { kind: "issued" };
+  return { kind: "issued", snapshotId: verified.snapshot.id };
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
@@ -663,11 +667,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (existing && !canMutateQuotation(user, existing)) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
     }
+    let verifiedGravureSnapshotId: string | undefined;
     if (isGravureIssuance(input)) {
       if (!isGravureSnapshotIssuanceEnabled()) {
         return NextResponse.json({ error: "gravure_snapshot_issuance_disabled" }, { status: 503 });
       }
-      let snapshotIssued = false;
       let revision: Awaited<ReturnType<typeof getIssuedGravureQuotation>> = null;
       try {
         const reference = input.payload.revisionOf;
@@ -688,7 +692,7 @@ export async function POST(request: Request): Promise<NextResponse> {
             ...(outcome.fields ? { fields: outcome.fields } : {}),
           }, { status: outcome.status });
         }
-        snapshotIssued = outcome.kind === "issued";
+        if (outcome.kind === "issued") verifiedGravureSnapshotId = outcome.snapshotId;
       } catch (error) {
         if (error instanceof GravureDurableDatabaseRequiredError) {
           return NextResponse.json({ error: "gravure_master_unavailable" }, { status: 503 });
@@ -698,7 +702,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         }
         return NextResponse.json({ error: "pricing_snapshot_invalid" }, { status: 400 });
       }
-      const persistedLegacy = !snapshotIssued && isPersistedLegacyGravureRecord(existing);
+      const persistedLegacy = !verifiedGravureSnapshotId && isPersistedLegacyGravureRecord(existing);
       if (persistedLegacy) {
         if (revision && (input.validUntil !== revision.record.validUntil.slice(0, 10)
           || isQuotationValidityExpired(revision.record.validUntil))) {
@@ -709,13 +713,13 @@ export async function POST(request: Request): Promise<NextResponse> {
         applyPersistedLegacyIssuance(input, existing);
         if (revision) input.payload.revisionOf = revision.record.quotationNumber;
       }
-      if (!snapshotIssued && !persistedLegacy) {
+      if (!verifiedGravureSnapshotId && !persistedLegacy) {
         return NextResponse.json({
           error: "pricing_snapshot_required",
           message: "グラビア見積の発行には、サーバーで再計算した価格スナップショットが必要です。シミュレーターで再計算してから見積書を作成してください。",
         }, { status: 400 });
       }
-      if (!snapshotIssued && !verifySimulatorCalculation(input, input.payload.calculationRequest)) {
+      if (!verifiedGravureSnapshotId && !verifySimulatorCalculation(input, input.payload.calculationRequest)) {
         return invalidCalculationProvenance();
       }
     } else {
@@ -771,6 +775,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       pdfData,
       fileName,
       snapshot,
+      verifiedGravureSnapshotId,
     );
     return NextResponse.json({
       record: issued.record,
@@ -778,6 +783,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       pdf: { saved: true, sha256: issued.pdfSha256, size: pdfData.byteLength },
     }, { status: 201 });
   } catch (error) {
+    if (error instanceof QuotationHistoricalPriceValidityError) {
+      const { error: code, message, status } = historicalValidityMismatch;
+      return NextResponse.json({ error: code, message }, { status });
+    }
     if (error instanceof UnresolvedQuotationOwnerError) {
       return NextResponse.json({
         error: "unresolved_quote_owner",

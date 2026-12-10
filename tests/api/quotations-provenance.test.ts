@@ -13,7 +13,9 @@ import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
 import type { PouchSpec } from "@/lib/types";
 
 const databaseDirectory = await mkdtemp(join(tmpdir(), "quotation-provenance-test-"));
+const saleManagerEmail = "digital-approval@kanei-trade.co.jp";
 process.env.POUCH_QUOTATION_DB = join(databaseDirectory, "quotations.db");
+process.env.MASTER_ADMIN_EMAILS = saleManagerEmail;
 process.env.ADMIN_EMAIL = "admin@provenance.test";
 process.env.ADMIN_PASSWORD = "admin-provenance-password";
 process.env.ADMIN_NAME = "Provenance Admin";
@@ -269,7 +271,7 @@ describe("quotation issuance with digital film master prices", () => {
   const masterPrices = { "500": "380", "1000": "330", "1500": "300" };
   const saleManager = async () => {
     const admin = await createUser({
-      email: "digital-approval@kanei-trade.co.jp", password: "local-test-password", name: "Digital Approval", role: "admin",
+      email: saleManagerEmail, password: "local-test-password", name: "Digital Approval", role: "admin",
     });
     return { admin, token: (await createSession(admin.id)).token };
   };
@@ -335,6 +337,58 @@ describe("quotation issuance with digital film master prices", () => {
       subtotal: "600005", tax: "60001", grandTotal: "660006",
       payload: {
         adjustmentDisplay: fixture.edited.payload.adjustmentDisplay,
+        digitalSalePricing: { approvedBy: manager.admin.id },
+      },
+    } });
+  });
+
+  it.each(["ec0eec3", "pre-ec0eec3"])("approves and reissues the unchanged archived %s tax", async (format) => {
+    const fixture = await saleFixture(`S7-SALE-${format}-ORIGINAL`);
+    const edited = fixture.edited;
+    const totals = { subtotal: "600000", tax: "60001", grandTotal: "660001" };
+    const original = {
+      ...edited,
+      ...totals,
+      validUntil: "2099-10-15",
+      payload: { ...edited.payload, taxDisplay: totals.tax, grandTotalDisplay: totals.grandTotal },
+    };
+    if (format === "pre-ec0eec3") {
+      const { filmUnitPrices: _missing, ...parameters } = original.payload.calculationRequest!.parameters!;
+      original.payload.calculationRequest = { ...original.payload.calculationRequest!, parameters };
+    }
+    await saveIssuedQuotation(original, manager.admin.id, manager.admin.role, Buffer.from("%PDF-atomic"), "legacy.pdf", null);
+
+    const revision = {
+      ...original,
+      quotationNumber: `S7-SALE-${format}-REVISION`,
+      payload: { ...original.payload, revisionOf: original.quotationNumber },
+    };
+    const approve = (body: typeof revision, revisionOf: string | undefined, token = manager.token) => {
+      const requested = { ...body, revisionOf };
+      return approveSale({ ...fixture, edited: requested }, token);
+    };
+    expect((await approve(revision, undefined)).status).toBe(400);
+    expect((await approve(revision, "S7-SALE-NOT-ISSUED")).status).toBe(400);
+    expect((await approve(revision, original.quotationNumber, authorSession.token)).status).toBe(403);
+    expect((await approve({
+      ...revision, tax: "60002", grandTotal: "660002",
+      payload: { ...revision.payload, taxDisplay: "60002", grandTotalDisplay: "660002" },
+    }, original.quotationNumber)).status).toBe(400);
+
+    const approved = await approve(revision, original.quotationNumber);
+    expect(approved.status).toBe(200);
+    const { approval } = await approved.json();
+    const issued = await post({
+      ...revision, payload: { ...revision.payload, digitalSalePriceApproval: approval },
+    }, manager.token);
+    expect(issued.status).toBe(201);
+    await expect(issued.json()).resolves.toMatchObject({ record: {
+      ...totals,
+      pricePerPiece: original.pricePerPiece,
+      payload: {
+        adjustmentDisplay: original.payload.adjustmentDisplay,
+        fillingAmountDisplay: original.payload.fillingAmountDisplay,
+        revisionOf: original.quotationNumber,
         digitalSalePricing: { approvedBy: manager.admin.id },
       },
     } });

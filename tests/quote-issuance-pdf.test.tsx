@@ -173,6 +173,55 @@ describe("quotation issuance canonical PDF", () => {
     await screen.findByTestId("issue-success");
   });
 
+  it("preserves the issued sales lines when the same gross amount is retyped after restore", async () => {
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
+    const issued: QuotationRecordInput[] = [];
+    const fetchMock = jsonResponseForPreviewOr(async (url, init) => {
+      if (String(url) === "/api/quotations/sale-price-approval") {
+        const sale = readDigitalQuotationSale(JSON.parse(String(init?.body)));
+        return sale ? jsonResponse({ approval: "test-approval" }) : jsonResponse({ error: "invalid_sale_price_approval" }, 400);
+      }
+      if (String(url) !== "/api/quotations") throw new Error(`unexpected fetch: ${String(url)}`);
+      const body = JSON.parse(String((init?.body as FormData).get("payload"))) as QuotationRecordInput;
+      issued.push(body);
+      return jsonResponse({ record: { id: issued.length, quotationNumber: body.quotationNumber }, created: true }, 201);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    const enterTotal = () => {
+      const field = screen.getByRole("textbox", { name: "合計" });
+      field.textContent = "660001";
+      fireEvent.blur(field);
+    };
+
+    render(<QuotePage salePriceApprovalAccess />);
+    await fillRequiredIssueFields(user);
+    enterTotal();
+    await user.click(screen.getByTestId("save-history"));
+    await screen.findByTestId("issue-success");
+    const [original] = issued;
+    expect(original.grandTotal).toBe("660001");
+
+    cleanup();
+    sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify({
+      ...original.payload, quotationNumber: "", revisionOf: original.quotationNumber,
+    }));
+    render(<QuotePage salePriceApprovalAccess initialQuotationNumber="S7-SAME-GROSS" />);
+    await waitFor(() => expect(screen.getByTestId("save-history")).toBeEnabled());
+    enterTotal();
+    await user.click(screen.getByTestId("save-history"));
+    await screen.findByTestId("issue-success");
+
+    const fields = [...GRAVURE_SALES_LINE_FIELDS.map(([field]) => field), "adjustmentDisplay"];
+    expect(issued[1]).toMatchObject({
+      subtotal: original.subtotal,
+      tax: original.tax,
+      grandTotal: original.grandTotal,
+      pricePerPiece: original.pricePerPiece,
+      payload: Object.fromEntries(fields.map((field) => [field, original.payload[field]])),
+    });
+  });
+
   it("keeps the prior amounts and shows an error for a total skipped by yen tax rounding", async () => {
     sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
     render(<QuotePage salePriceApprovalAccess />);

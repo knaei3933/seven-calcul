@@ -1308,6 +1308,7 @@ export default function PrintableQuotationPage({
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             quotationNumber: form.quotationNumber,
+            revisionOf: form.revisionOf || undefined,
             validUntil: form.validUntil,
             resultHash: sourceVersion,
             quantity: form.quantity,
@@ -2322,9 +2323,15 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.grandTotal ?? "0"));
       return;
     }
+    const currentDisplay = moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay);
+    const displayedTotal = parseDisplayedNumber(currentDisplay);
+    if (grandTotal.eq(shownTotals.grandTotal) || displayedTotal?.eq(grandTotal)) {
+      node.textContent = currentDisplay;
+      return;
+    }
     const subtotal = quotationSubtotalFromGrandTotal(grandTotal, totals.taxRate);
     if (subtotal === null) {
-      rejectInvalidNumber(node, moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay));
+      rejectInvalidNumber(node, currentDisplay);
       setSaveError("この税込合計は設定した税率では入力できません。小計または別の合計金額を入力してください。");
       return;
     }

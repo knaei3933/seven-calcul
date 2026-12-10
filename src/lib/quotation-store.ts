@@ -113,6 +113,13 @@ export class QuotationCanonicalPdfExistsError extends Error {
   }
 }
 
+export class QuotationHistoricalPriceValidityError extends Error {
+  constructor() {
+    super("historical_price_validity_mismatch");
+    this.name = "QuotationHistoricalPriceValidityError";
+  }
+}
+
 export class UnresolvedQuotationOwnerError extends Error {
   constructor() {
     super("unresolved_quote_owner");
@@ -734,6 +741,7 @@ export async function saveIssuedQuotation(
   pdfData: Buffer,
   fileName: string,
   checklistSnapshot: CalculationChecklistSnapshot | null,
+  verifiedGravureSnapshotId?: string,
 ): Promise<IssuedQuotationResult> {
   validateCanonicalPdf(pdfData, fileName);
   const db = await getDatabase();
@@ -741,6 +749,9 @@ export async function saveIssuedQuotation(
   return db.transaction(async (tx) => {
     if (tx.dialect === "postgres") {
       await tx.run("SELECT pg_advisory_xact_lock(hashtext(?))", [value.quotationNumber]);
+      if (verifiedGravureSnapshotId) {
+        await tx.run("SELECT pg_advisory_xact_lock(hashtext('gravure-quotation-snapshot'), hashtext(?))", [verifiedGravureSnapshotId]);
+      }
     }
     const existingRow = await selectRecordByNumber(tx, value.quotationNumber);
     const existing = existingRow
@@ -783,6 +794,22 @@ export async function saveIssuedQuotation(
     });
     if (existing && existing.has_pdf) {
       throw new QuotationCanonicalPdfExistsError();
+    }
+    if (verifiedGravureSnapshotId) {
+      const snapshotId = tx.dialect === "postgres"
+        ? "payload_json::jsonb #>> '{pricingSnapshot,id}'"
+        : "json_extract(payload_json, '$.pricingSnapshot.id')";
+      // The first canonical issuance fixes the validity cap even if the draft has no revision number.
+      const original = await tx.get<{ valid_until: string }>(`
+        SELECT valid_until FROM quotations
+        WHERE result_hash = ? AND (${snapshotId}) = ? AND pdf_data IS NOT NULL
+        ORDER BY COALESCE(pdf_uploaded_at, created_at), id LIMIT 1
+      `, [value.resultHash, verifiedGravureSnapshotId]);
+      if (original) {
+        const originalValidity = original.valid_until.slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(originalValidity) || isQuotationValidityExpired(originalValidity)
+          || value.validUntil.slice(0, 10) > originalValidity) throw new QuotationHistoricalPriceValidityError();
+      }
     }
 
     let recordId: number;

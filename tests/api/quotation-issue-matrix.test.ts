@@ -19,6 +19,7 @@ const { buildQuotationDraft } = await import("@/lib/quotation-draft");
 const { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } = await import("@/lib/quotation-pricing");
 const { upsertFilmPrice } = await import("@/lib/film-price-store");
 const { createGravureKMasterRow, defaultGravureKSource, tokyoDate } = await import("@/lib/gravure-price-store");
+const { getQuotationByNumber } = await import("@/lib/quotation-store");
 const { createUser, createSession } = await import("@/lib/auth-store");
 const { POST: calculatePost } = await import("@/app/api/calculate/route");
 const { POST: quotationPost } = await import("@/app/api/quotations/route");
@@ -285,15 +286,15 @@ describe.each([
   });
 });
 
-async function selectedKRequest(): Promise<CalculationInput> {
+async function selectedGravureRequest(supplyRoute: "K" | "Y" = "K"): Promise<CalculationInput> {
   const request = { ...baseRequest, parameters: digitalParameters };
   const { result } = await calculate(request);
-  const candidate = result.recommendationCandidates?.find(({ route }) => route === "K");
+  const candidate = result.recommendationCandidates?.find(({ route }) => route === supplyRoute);
   expect(candidate).toBeDefined();
   return { ...request, selectedCandidateId: candidate!.id };
 }
 
-async function issueKOriginal(number: string, calculation: MatrixCalculation): Promise<QuotationRecord> {
+async function issueGravureOriginal(number: string, calculation: MatrixCalculation): Promise<QuotationRecord> {
   const body = quotationBody(number, calculation.result, "0.3", undefined, calculation);
   const issued = await quotationPost(issuanceRequest(body));
   expect(issued.status).toBe(201);
@@ -301,8 +302,23 @@ async function issueKOriginal(number: string, calculation: MatrixCalculation): P
 }
 
 describe("gravure validity extension", () => {
+  it.each(["K", "Y"] as const)("retains the original %s expiry when a draft reuses the same snapshot without a revision number", async (route) => {
+    const calculation = await calculate(await selectedGravureRequest(route));
+    const original = await issueGravureOriginal(`S7-${route}-DRAFT-ORIGINAL`, calculation);
+    expect(original.payload.revisionOf).toBeUndefined();
+
+    const unchanged = quotationBody(`S7-${route}-DRAFT-UNCHANGED`, calculation.result, "0.3", undefined, calculation);
+    expect((await quotationPost(issuanceRequest(unchanged))).status).toBe(201);
+
+    const extended = { ...unchanged, quotationNumber: `S7-${route}-DRAFT-EXTENDED`, validUntil: "2099-02-09" };
+    const issued = await quotationPost(issuanceRequest(extended));
+    expect(issued.status).toBe(409);
+    await expect(issued.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
+    expect(await getQuotationByNumber(extended.quotationNumber)).toBeNull();
+  });
+
   it("rejects a revision whose original issuance cannot be found", async () => {
-    const calculation = await calculate(await selectedKRequest());
+    const calculation = await calculate(await selectedGravureRequest());
     const body = quotationBody("S7-K-MISSING-ORIGINAL", calculation.result, "0.3", undefined, calculation);
     const issued = await quotationPost(issuanceRequest({
       ...body, payload: { ...body.payload, revisionOf: "S7-NOT-ISSUED" },
@@ -312,8 +328,8 @@ describe("gravure validity extension", () => {
   });
 
   it("allows a fresh current-master snapshot with an identical result hash to extend validity", async () => {
-    const request = await selectedKRequest();
-    const original = await issueKOriginal("S7-K-CURRENT-ORIGINAL", await calculate(request));
+    const request = await selectedGravureRequest();
+    const original = await issueGravureOriginal("S7-K-CURRENT-ORIGINAL", await calculate(request));
     const fresh = await calculate(request);
     expect(fresh.result.audit.resultJsonSha256).toBe(original.resultHash);
     expect(fresh.pricingSnapshot?.id).not.toBe((original.payload.pricingSnapshot as { id: string }).id);
@@ -331,8 +347,8 @@ describe("gravure validity extension", () => {
   });
 
   it("recalculates a restored gravure revision from its issued snapshot and preserves the selected rate", async () => {
-    const request = await selectedKRequest();
-    const original = await issueKOriginal("S7-K-RECALCULATE-ORIGINAL", await calculate(request));
+    const request = await selectedGravureRequest();
+    const original = await issueGravureOriginal("S7-K-RECALCULATE-ORIGINAL", await calculate(request));
     const response = await calculatePost(new Request("http://localhost/api/calculate", {
       method: "POST",
       headers: { cookie: `pouch_session=${session.token}`, "content-type": "application/json" },
@@ -346,8 +362,8 @@ describe("gravure validity extension", () => {
   });
 
   it("rejects an extension after the master changes even if the stale snapshot has a different result hash", async () => {
-    const request = await selectedKRequest();
-    const original = await issueKOriginal("S7-K-STALE-ORIGINAL", await calculate(request));
+    const request = await selectedGravureRequest();
+    const original = await issueGravureOriginal("S7-K-STALE-ORIGINAL", await calculate(request));
     const stale = await calculate({ ...request, selectedCandidateTargetMargins: ["0.3", "0.35", "0.36"] });
     expect(stale.result.audit.resultJsonSha256).not.toBe(original.resultHash);
     await createGravureKMasterRow({
