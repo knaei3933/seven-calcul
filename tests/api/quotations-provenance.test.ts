@@ -19,6 +19,7 @@ process.env.ADMIN_NAME = "Provenance Admin";
 const { POST } = await import("@/app/api/quotations/route");
 const { POST: calculatePost } = await import("@/app/api/calculate/route");
 const { upsertFilmPrice } = await import("@/lib/film-price-store");
+const { saveIssuedQuotation } = await import("@/lib/quotation-store");
 const { createSession } = await import("@/lib/auth-store");
 const { createUser } = await import("@/lib/auth-store");
 
@@ -173,7 +174,7 @@ function quotationBody(
 ) {
   return {
     quotationNumber,
-    status: "draft",
+    status: "draft" as const,
     issueDate: "2026-09-15",
     validUntil: "2026-10-15",
     customerName: "プロビナンス株式会社",
@@ -207,6 +208,7 @@ function quotationBody(
       filmOrderLengthM: draft.filmOrderLengthM,
       calculationFilmTotal: draft.calculationFilmTotal,
       calculationRequest: draft.calculationRequest,
+      digitalFilmPriceApproval: draft.digitalFilmPriceApproval,
       purchaseOrder: draft.purchaseOrder,
       calculationChecklistSnapshot: draft.calculationChecklistSnapshot,
       resultHash: result.audit.resultJsonSha256,
@@ -214,19 +216,29 @@ function quotationBody(
   };
 }
 
-function issuanceRequest(body: unknown): Request {
+function issuanceRequest(body: unknown, token = authorSession.token): Request {
   const formData = new FormData();
   formData.set("payload", JSON.stringify(body));
   formData.set("pdf", new Blob([new TextEncoder().encode("%PDF-atomic")], { type: "application/pdf" }), "quotation.pdf");
   return new Request("http://localhost/api/quotations", {
     method: "POST",
     body: formData,
-    headers: { cookie: `pouch_session=${authorSession.token}` },
+    headers: { cookie: `pouch_session=${token}` },
   });
 }
 
-async function post(body: unknown): Promise<Response> {
-  return POST(issuanceRequest(body));
+async function post(body: unknown, token = authorSession.token): Promise<Response> {
+  return POST(issuanceRequest(body, token));
+}
+
+async function calculate(request: CalculationInput, token = authorSession.token): Promise<CostResult> {
+  const response = await calculatePost(new Request("http://localhost/api/calculate", {
+    method: "POST",
+    headers: { cookie: `pouch_session=${token}`, "content-type": "application/json" },
+    body: JSON.stringify(request),
+  }));
+  expect(response.status).toBe(200);
+  return (await response.json()).result;
 }
 
 describe("quotation issuance with digital film master prices", () => {
@@ -238,15 +250,11 @@ describe("quotation issuance with digital film master prices", () => {
     }
   });
 
-  async function calculate(request: CalculationInput): Promise<CostResult> {
-    const response = await calculatePost(new Request("http://localhost/api/calculate", {
-      method: "POST",
-      headers: { cookie: `pouch_session=${authorSession.token}`, "content-type": "application/json" },
-      body: JSON.stringify(request),
-    }));
-    expect(response.status).toBe(200);
-    return (await response.json()).result;
-  }
+  afterAll(async () => {
+    for (const [tier, unitPriceYenPerM] of Object.entries(defaultParameters.filmUnitPrices.lte570)) {
+      await upsertFilmPrice({ band: "lte570", tier, unitPriceYenPerM, effectiveFrom: "2020-01-01", memo: "" }, author.name);
+    }
+  });
 
   it.each([
     { chambers: 1, margin: "0.3", useCandidate: true },
@@ -278,6 +286,116 @@ describe("quotation issuance with digital film master prices", () => {
     expect(body.record.resultHash).toBe(result.audit.resultJsonSha256);
     expect(body.record.targetMargin).toBe(margin);
     expect(body.record.payload.calculationRequest.parameters.filmUnitPrices.lte570).toEqual(masterPrices);
+  });
+
+  it("rejects a digital preview that uses a non-master price without an approval", async () => {
+    const request = {
+      ...selectedRequest,
+      parameters: { filmUnitPrices: { ...defaultParameters.filmUnitPrices, lte570: { ...masterPrices, "500": "382" } } },
+    };
+    const preview = await calculate(request);
+    expect(preview.film.unitPrice).toBe("382");
+    const response = await post(quotationBody("S7-DIGITAL-UNAPPROVED", draftFor(preview, request), preview));
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: "digital_film_prices_changed" });
+  });
+
+  it("tells already-open drafts to reload when calculation data is missing", async () => {
+    const request = { ...selectedRequest, parameters: {} };
+    const result = await calculate(request);
+    const body = quotationBody("S7-RELOAD-LEGACY", draftFor(result, request), result);
+    for (const payload of [
+      { ...body.payload, calculationRequest: request },
+      { ...body.payload, calculationChecklistSnapshot: null },
+    ]) {
+      const response = await post({ ...body, payload });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "calculation_provenance_invalid", message: expect.stringContaining("ページを再読み込み"),
+      });
+    }
+  });
+
+  it("issues an administrator-approved manual price and rejects approval from another actor or before a master change", async () => {
+    const admin = await createUser({
+      email: "film-manager@kanei-trade.co.jp", password: "local-test-password", name: "Film Manager", role: "admin",
+    });
+    const session = await createSession(admin.id);
+    const request = {
+      ...selectedRequest,
+      parameters: { filmUnitPrices: { ...defaultParameters.filmUnitPrices, lte570: { ...masterPrices, "500": "382" } } },
+    };
+    const result = await calculate(request, session.token);
+    const body = quotationBody("KT-DIGITAL-APPROVED", draftFor(result, request), result);
+    expect(body.payload.digitalFilmPriceApproval).toBeDefined();
+    expect((await post(body)).status).toBe(409);
+    const issued = await post(body, session.token);
+    expect(issued.status).toBe(201);
+    const { record } = await issued.json();
+    expect(record.payload.digitalFilmPriceApproval).toBeUndefined();
+    expect(record.payload.digitalFilmPricing).toMatchObject({ source: "manual", approvedBy: admin.id });
+    expect(record.filmMeterPrice).toBe("382");
+
+    await upsertFilmPrice({ band: "lte570", tier: "500", unitPriceYenPerM: "405", effectiveFrom: "2020-01-01", memo: "" }, author.name);
+    try {
+      const response = await post({ ...body, quotationNumber: "KT-DIGITAL-STALE-APPROVAL" }, session.token);
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({ error: "digital_film_prices_changed" });
+    } finally {
+      await upsertFilmPrice({ band: "lte570", tier: "500", unitPriceYenPerM: "380", effectiveFrom: "2020-01-01", memo: "" }, author.name);
+    }
+  });
+
+  it("preserves the original price of an issued quote only through its validity when the master changes", async () => {
+    const request = { ...selectedRequest, parameters: {} };
+    const result = await calculate(request);
+    const original = {
+      ...quotationBody("S7-DIGITAL-PREVIOUS-MASTER", draftFor(result, request), result),
+      validUntil: "2099-10-15",
+    };
+    expect((await post(original)).status).toBe(201);
+    const expired = { ...original, quotationNumber: "S7-DIGITAL-EXPIRED-MASTER", validUntil: "2001-10-15" };
+    expect((await post(expired)).status).toBe(201);
+    await upsertFilmPrice({ band: "lte570", tier: "500", unitPriceYenPerM: "405", effectiveFrom: "2020-01-01", memo: "" }, author.name);
+    try {
+      const revision = { ...original, quotationNumber: "S7-DIGITAL-REVISION" };
+      const staleDraft = await post(revision);
+      expect(staleDraft.status).toBe(409);
+      await expect(staleDraft.json()).resolves.toMatchObject({ error: "digital_film_prices_changed" });
+      const payload = { ...revision.payload, revisionOf: original.quotationNumber };
+      const extended = await post({ ...revision, validUntil: "2099-10-16", payload });
+      expect(extended.status).toBe(409);
+      const expiredRevision = await post({ ...revision, validUntil: expired.validUntil, payload: { ...payload, revisionOf: expired.quotationNumber } });
+      expect(expiredRevision.status).toBe(409);
+      const reissued = await post({ ...revision, payload });
+      expect(reissued.status).toBe(201);
+      await expect(reissued.json()).resolves.toMatchObject({ record: { filmMeterPrice: "380", validUntil: original.validUntil } });
+      expect((await calculate(request)).film.unitPrice).toBe("405");
+    } finally {
+      await upsertFilmPrice({ band: "lte570", tier: "500", unitPriceYenPerM: "380", effectiveFrom: "2020-01-01", memo: "" }, author.name);
+    }
+  });
+
+  it("reissues a pre-deployment quotation whose original request omitted the price table", async () => {
+    const original = {
+      ...quotationBody("S7-LEGACY-DIGITAL-ORIGINAL"),
+      validUntil: "2099-10-15",
+    };
+    const { filmUnitPrices: _missing, ...parameters } = defaultParameters;
+    original.payload.calculationRequest = { ...selectedRequest, parameters };
+    await saveIssuedQuotation(original, author.id, author.role, Buffer.from("%PDF-atomic"), "legacy.pdf", selectedDraft.calculationChecklistSnapshot!);
+
+    const response = await post({
+      ...original, quotationNumber: "S7-LEGACY-DIGITAL-REVISION",
+      payload: { ...original.payload, revisionOf: original.quotationNumber },
+    });
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      record: {
+        filmMeterPrice: selectedResult.film.unitPrice,
+        payload: { digitalFilmPricing: { source: "issued_quote" }, calculationRequest: { parameters: { filmUnitPrices: defaultParameters.filmUnitPrices } } },
+      },
+    });
   });
 });
 

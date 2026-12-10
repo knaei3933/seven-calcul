@@ -18,6 +18,22 @@ export const BULK_SELLING_MARKUP = D("1.4");
 // グラビアの目標利益率は ①加工費＋②段取り・清掃費＋③フィルム費用 の原価合計に対し、
 // 販売価格基準で「目標以上・目標＋0.1%p以内」に収める。
 export const GRAVURE_MARGIN_TOLERANCE = D("0.001");
+export const GRAVURE_SALES_LINE_FIELDS = [
+  ["fillingUnitDisplay", "fillingUnit"],
+  ["fillingAmountDisplay", "fillingAmount"],
+  ["bulkUnitDisplay", "bulkUnit"],
+  ["bulkAmountDisplay", "bulkAmount"],
+  ["setupUnitDisplay", "setupUnit"],
+  ["setupAmountDisplay", "setupAmount"],
+  ["copperUnitDisplay", "copperColorUnit"],
+  ["copperAmountDisplay", "copperAmount"],
+  ["customUnitDisplay", "customUnit"],
+  ["customAmountDisplay", "customAmount"],
+  ["filmUnitDisplay", "filmUnit"],
+  ["filmPouchUnitDisplay", "filmPouchUnit"],
+  ["filmAmountDisplay", "filmAmount"],
+] as const;
+export type GravureSalesLineField = (typeof GRAVURE_SALES_LINE_FIELDS)[number][0];
 const PRICE_STEP = D("0.1");
 const MAX_ALLOCATION_STEPS = 200_000;
 

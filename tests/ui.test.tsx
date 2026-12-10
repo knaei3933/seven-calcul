@@ -309,6 +309,31 @@ describe("quotation UI", () => {
     expect(screen.queryByTestId("cost-custom")).not.toBeInTheDocument();
   });
 
+  it("keeps the manual digital film price in the calculation request after re-entering the simulator", async () => {
+    const requests: CalculationInput[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as CalculationInput;
+      requests.push(request);
+      const result = calculatePouchCost(request);
+      return Response.json({ result, originalResult: result, candidates: result.recommendationCandidates });
+    }));
+    const user = userEvent.setup();
+    render(<QuotationPage />);
+    await user.click(within(screen.getByTestId("parameters")).getByText("計算パラメータ調整"));
+    const priceLabel = "570mm以下 500m帯 単価 (円/m)";
+    fireEvent.change(screen.getByLabelText(priceLabel), { target: { value: "382" } });
+    await user.click(screen.getByTestId("calculate-desktop"));
+    await screen.findByTestId("recommendation-modal");
+    expect(requests.at(-1)?.parameters?.filmUnitPrices?.lte570["500"]).toBe("382");
+
+    cleanup();
+    render(<QuotationPage />);
+    await waitFor(() => expect(screen.getByLabelText(priceLabel)).toHaveValue("382"));
+    await user.click(screen.getByTestId("calculate-desktop"));
+    await screen.findByTestId("recommendation-modal");
+    expect(requests.at(-1)?.parameters?.filmUnitPrices?.lte570["500"]).toBe("382");
+  });
+
   it("exposes complete SKU inputs with labels and a calculation-only CTA", () => {
     render(<QuotationPage />);
     expect(screen.getByLabelText("SKU数（並列生産数）")).toBeInTheDocument();

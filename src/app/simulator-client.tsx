@@ -1218,6 +1218,12 @@ export default function QuotationPage({
           }
           if (typeof saved.filmUnitPricesTouched === "boolean") {
             setFilmUnitPricesTouched(saved.filmUnitPricesTouched);
+          } else if (saved.parameters?.filmUnitPrices) {
+            const savedPrices = saved.parameters.filmUnitPrices;
+            setFilmUnitPricesTouched((["lte570", "571to740"] as const).some((band) => (
+              (["500", "1000", "1500"] as const).some((tier) => savedPrices[band]?.[tier] !== undefined
+                && savedPrices[band][tier] !== defaultParameters.filmUnitPrices[band][tier])
+            )));
           }
           // 入力条件のみ復元する。候補はY/Kマスター更新で無効化できるため、
           // 古いサーバー計算結果を復元すると過去単価の推薦カードが表示される。
@@ -2192,6 +2198,7 @@ export default function QuotationPage({
       gravureParameters: normalizedGravureParameters,
       machineBreakdown,
       productionSpeedManual,
+      filmUnitPricesTouched,
       serverResult,
       calculatedAt,
     });
@@ -2205,7 +2212,7 @@ export default function QuotationPage({
     } catch {
       // private mode 등 저장 실패 시에도 계산은 계속 동작한다.
     }
-  }, [calculatedAt, form, machineBreakdown, marginSelections, normalizedGravureParameters, parameters, productionSpeedManual, serverResult, simulatorStateLoaded]);
+  }, [calculatedAt, filmUnitPricesTouched, form, machineBreakdown, marginSelections, normalizedGravureParameters, parameters, productionSpeedManual, serverResult, simulatorStateLoaded]);
 
   useEffect(() => {
     // Print the same simulator layout on every machine. Print media itself is
@@ -2741,6 +2748,7 @@ export default function QuotationPage({
                   ) : null}
                   {group.title === "フィルム" ? (
                     <div className="film-price-table" data-testid="film-price-table">
+                      {filmUnitPricesTouched ? <p className="help">手入力単価での見積発行には原反マスター管理者のサーバー計算が必要です。</p> : null}
                       <div className="film-price-row head" role="row">
                         <span>価格帯 / 発注長</span>
                         <span>500m帯</span>
@@ -2766,7 +2774,7 @@ export default function QuotationPage({
                   ) : null}
                 </fieldset>
               ))}
-              <button className="button secondary small" type="button" onClick={() => { setParameters(defaultParameters); setMachineBreakdown({ ...MACHINE_BREAKDOWN_DEFAULTS }); setProductionSpeedManual(false); }}>初期値に戻す</button>
+              <button className="button secondary small" type="button" onClick={() => { setParameters(defaultParameters); setMachineBreakdown({ ...MACHINE_BREAKDOWN_DEFAULTS }); setProductionSpeedManual(false); setFilmUnitPricesTouched(false); }}>初期値に戻す</button>
             </details>
           </section>
           <section className="panel" aria-labelledby="result-title">

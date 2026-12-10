@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import {
+  getQuotationByNumber,
+  getQuotationPdfDownloadMeta,
   InvalidQuotationPdfError,
+  isQuotationValidityExpired,
   listQuotations,
   MAX_QUOTATION_PDF_BYTES,
   QuotationOwnershipConflictError,
@@ -14,19 +17,21 @@ import {
 import { readCalculationChecklistSnapshot, type CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import { calculatePouchCost, type CalculationInput, type CostResult } from "@/lib/calculation";
 import { isCalculationRequest } from "@/lib/calculation-provenance";
+import { digitalFilmPricesHash, hasDigitalFilmPriceApproval } from "@/lib/digital-film-authority";
+import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
-import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
+import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
 import { activeMaterialWidthMm, type PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
 import { defaultGravureRollParameters, GRAVURE_ROLL_COPPER_PLATE_MINIMUM_YEN } from "@/lib/gravure-roll";
 import { candidateSkuOrderLengthM } from "@/lib/print-recommendation";
 import { quotationOwnerDomainOf, type QuotationRecord, type QuotationRecordInput } from "@/lib/quotation-shared";
-import { getSessionUser } from "@/lib/api-auth";
+import { getSessionUser, type AuthenticatedUser } from "@/lib/api-auth";
 import {
   canMutateQuotation,
+  canPerformOwnerWorkflowAction,
   canReadQuotation,
 } from "@/lib/quotation-access";
-import { getQuotationByNumber } from "@/lib/quotation-store";
 import { buildFilmQuotationFromRecord, buildQuotationPdfFileName } from "@/lib/film-quotation";
 import {
   GravureDurableDatabaseRequiredError,
@@ -211,12 +216,7 @@ function hasValidPurchaseOrder(
   });
 }
 
-function hasValidSimulatorProvenance(input: QuotationRecordInput | null): boolean {
-  if (!input) return false;
-  const requiresProvenance = Boolean(input.resultHash.trim()) || hasCalculationArtifacts(input);
-  if (!requiresProvenance) return true;
-
-  const request = input.payload.calculationRequest;
+function verifySimulatorCalculation(input: QuotationRecordInput, request: unknown) {
   const basis = input.payload;
   const snapshot = readCalculationChecklistSnapshot(basis.calculationChecklistSnapshot);
   const purchaseOrder = basis.purchaseOrder as PurchaseOrderSnapshot | undefined;
@@ -227,21 +227,99 @@ function hasValidSimulatorProvenance(input: QuotationRecordInput | null): boolea
     || typeof basis.printingMethod !== "string"
     || typeof basis.quantity !== "string"
     || typeof basis.filmOrderLengthM !== "string"
-    || typeof basis.calculationFilmTotal !== "string") return false;
+    || typeof basis.calculationFilmTotal !== "string") return null;
 
   try {
     const result = calculatePouchCost(request);
-    if (!purchaseOrder && D(result.customCharge).gt(0)) return false;
-    return input.resultHash === result.audit.resultJsonSha256
+    if (!purchaseOrder && D(result.customCharge).gt(0)) return null;
+    const matches = input.resultHash === result.audit.resultJsonSha256
       && hasValidChecklist(snapshot, result, request)
       && basis.printingMethod === result.printingMethod
       && decimalEquals(basis.quantity, result.quantity)
       && decimalEquals(basis.filmOrderLengthM, result.film.orderLengthM)
       && decimalEquals(basis.calculationFilmTotal, result.film.filmTotal)
       && (!purchaseOrder || hasValidPurchaseOrder(purchaseOrder, result, request));
+    return matches ? { result, checklist: snapshot } : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function invalidCalculationProvenance(message?: string): NextResponse {
+  return NextResponse.json({ error: "calculation_provenance_invalid", ...(message ? { message } : {}) }, { status: 400 });
+}
+
+async function verifyDigitalIssuance(input: QuotationRecordInput, user: AuthenticatedUser): Promise<NextResponse | null> {
+  const approval = input.payload.digitalFilmPriceApproval;
+  delete input.payload.digitalFilmPriceApproval;
+  delete input.payload.digitalFilmPricing;
+  if (!input.resultHash.trim() && !hasCalculationArtifacts(input)) return null;
+  const submitted = input.payload.calculationRequest;
+  const recalculateMessage = "この見積書の計算条件を確認できません。見積書ページを再読み込みし、画面の案内に沿って再計算してください。";
+  if (!isCalculationRequest(submitted) || input.payload.calculationChecklistSnapshot == null) {
+    return invalidCalculationProvenance(recalculateMessage);
+  }
+  let pricesHash = digitalFilmPricesHash(submitted.parameters?.filmUnitPrices);
+  const revisionOf = typeof input.payload.revisionOf === "string" ? input.payload.revisionOf.trim() : "";
+  if (!pricesHash && (!revisionOf || submitted.parameters?.filmUnitPrices != null)) {
+    return invalidCalculationProvenance(submitted.parameters?.filmUnitPrices == null ? recalculateMessage : undefined);
+  }
+
+  const master = await resolveCurrentFilmUnitPrices();
+  const masterHash = digitalFilmPricesHash(master);
+  if (!masterHash) throw new Error("invalid_digital_film_master");
+  let request = submitted;
+  let pricing: Record<string, unknown>;
+  if (pricesHash === masterHash) {
+    request = { ...submitted, parameters: { ...submitted.parameters, filmUnitPrices: master } };
+    pricing = { source: "master", masterHash };
+  } else if (pricesHash && hasDigitalFilmPriceApproval(approval, user, input.resultHash, pricesHash, masterHash)) {
+    pricing = { source: "manual", masterHash, approvedBy: user.id };
+  } else {
+    const original = revisionOf ? await getQuotationByNumber(revisionOf) : null;
+    const storedRequest = original?.payload.calculationRequest;
+    const validUntil = original?.validUntil.slice(0, 10) ?? "";
+    const storedPrices = isCalculationRequest(storedRequest) ? storedRequest.parameters?.filmUnitPrices : undefined;
+    const storedChecklist = readCalculationChecklistSnapshot(original?.payload.calculationChecklistSnapshot);
+    // 古い発行済み見積に要求単価表がない場合は、保存済みの計算チェックリストから復元する。
+    const originalPrices = storedPrices ?? storedChecklist?.parameters.filmUnitPrices ?? defaultParameters.filmUnitPrices;
+    const originalHash = digitalFilmPricesHash(originalPrices);
+    if (!original || !canPerformOwnerWorkflowAction(user, original)
+      || original.payload.printingMethod !== "digital" || original.resultHash !== input.resultHash
+      || !/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || isQuotationValidityExpired(validUntil)
+      || input.validUntil > validUntil || !isCalculationRequest(storedRequest)
+      || !originalHash || (pricesHash ? pricesHash !== originalHash : Boolean(storedPrices))
+      || !(await getQuotationPdfDownloadMeta(original.id))) {
+      return NextResponse.json({
+        error: "digital_film_prices_changed",
+        message: "原反マスターの単価が変わったか、この手入力単価の承認を確認できません。現行のマスター単価で再計算してください。",
+      }, { status: 409 });
+    }
+    pricesHash = originalHash;
+    request = { ...storedRequest, parameters: { ...storedRequest.parameters, filmUnitPrices: originalPrices } };
+    pricing = { source: "issued_quote", quotationNumber: original.quotationNumber, validUntil };
+  }
+
+  const verified = verifySimulatorCalculation(input, request);
+  if (verified?.result.printingMethod !== "digital") return invalidCalculationProvenance();
+  const { result, checklist } = verified;
+  input.quantity = result.quantity;
+  input.filmMeterPrice = result.film.unitPrice;
+  input.filmCostPerPiece = result.costPerPieceComponents.film;
+  input.filmOrderLengthM = result.film.orderLengthM;
+  input.payload = {
+    ...input.payload,
+    calculationRequest: request,
+    digitalFilmPricing: { ...pricing, pricesHash, verifiedAt: new Date().toISOString() },
+    filmMeterPrice: input.filmMeterPrice,
+    filmCostPerPiece: input.filmCostPerPiece,
+    calculationChecklistSnapshot: {
+      ...checklist,
+      film: result.film,
+      parameters: { ...checklist.parameters, filmUnitPrices: request.parameters?.filmUnitPrices },
+    },
+  };
+  return null;
 }
 
 function isGravureIssuance(input: QuotationRecordInput): boolean {
@@ -284,22 +362,6 @@ type SnapshotIssuanceOutcome =
   | { kind: "not_applicable" }
   | { kind: "rejected"; status: number; error: string; message: string; fields?: string[] };
 
-const SALES_LINE_FIELDS = [
-  ["fillingUnitDisplay", "fillingUnit"],
-  ["fillingAmountDisplay", "fillingAmount"],
-  ["bulkUnitDisplay", "bulkUnit"],
-  ["bulkAmountDisplay", "bulkAmount"],
-  ["setupUnitDisplay", "setupUnit"],
-  ["setupAmountDisplay", "setupAmount"],
-  ["copperUnitDisplay", "copperColorUnit"],
-  ["copperAmountDisplay", "copperAmount"],
-  ["customUnitDisplay", "customUnit"],
-  ["customAmountDisplay", "customAmount"],
-  ["filmUnitDisplay", "filmUnit"],
-  ["filmPouchUnitDisplay", "filmPouchUnit"],
-  ["filmAmountDisplay", "filmAmount"],
-] as const;
-
 /**
  * Compares the client-submitted gravure sales lines and totals with the server
  * recalculation from the verified snapshot and target margin. Returns the
@@ -318,7 +380,7 @@ function mismatchedSalesFields(
     const value = typeof raw === "string" ? parseDecimal(raw.trim()) : parseDecimal(raw);
     if (!value || !value.eq(D(expected))) mismatched.push(field);
   };
-  for (const [field, key] of SALES_LINE_FIELDS) compare(field, submitted[field], display[key]);
+  for (const [field, key] of GRAVURE_SALES_LINE_FIELDS) compare(field, submitted[field], display[key]);
   compare("copperColorCount", submitted.copperColorCount, display.copperColorCount);
   compare("pricePerPieceDisplay", submitted.pricePerPieceDisplay, display.pricePerPiece);
   compare("subtotalDisplay", submitted.subtotalDisplay, display.subtotal);
@@ -381,22 +443,7 @@ async function applySnapshotAuthoritativeIssuance(
     "customerAddress", "customerTelephone", "customerFax", "customerEmail",
   ].map((field) => [field, submitted[field]]).filter(([, value]) => typeof value === "string"));
   const display = quotation.display;
-  const salesLines = {
-    fillingUnitDisplay: display.fillingUnit,
-    fillingAmountDisplay: display.fillingAmount,
-    bulkUnitDisplay: display.bulkUnit,
-    bulkAmountDisplay: display.bulkAmount,
-    setupUnitDisplay: display.setupUnit,
-    setupAmountDisplay: display.setupAmount,
-    copperUnitDisplay: display.copperColorUnit,
-    copperAmountDisplay: display.copperAmount,
-    customUnitDisplay: display.customUnit,
-    customAmountDisplay: display.customAmount,
-    filmUnitDisplay: display.filmUnit,
-    filmPouchUnitDisplay: display.filmPouchUnit,
-    filmAmountDisplay: display.filmAmount,
-  };
-  const issuedSalesLines = salesLines;
+  const salesLines = Object.fromEntries(GRAVURE_SALES_LINE_FIELDS.map(([field, key]) => [field, display[key]]));
   input.quantity = verified.result.quantity;
   input.fillingCostPerPiece = quotation.processingCostPerPiece.toString();
   input.filmCostPerPiece = verified.result.costPerPieceComponents.film;
@@ -411,7 +458,7 @@ async function applySnapshotAuthoritativeIssuance(
   input.payload = {
     ...verified.snapshot.canonicalPublicProjection,
     ...preserved,
-    ...issuedSalesLines,
+    ...salesLines,
     ...(Array.isArray(submitted.skuNames) && submitted.skuNames.every((name) => typeof name === "string")
       ? { skuNames: submitted.skuNames }
       : {}),
@@ -550,11 +597,12 @@ export async function POST(request: Request): Promise<NextResponse> {
           message: "グラビア見積の発行には、サーバーで再計算した価格スナップショットが必要です。シミュレーターで再計算してから見積書を作成してください。",
         }, { status: 400 });
       }
-      if (!snapshotIssued && !hasValidSimulatorProvenance(input)) {
-        return NextResponse.json({ error: "calculation_provenance_invalid" }, { status: 400 });
+      if (!snapshotIssued && !verifySimulatorCalculation(input, input.payload.calculationRequest)) {
+        return invalidCalculationProvenance();
       }
-    } else if (!hasValidSimulatorProvenance(input)) {
-      return NextResponse.json({ error: "calculation_provenance_invalid" }, { status: 400 });
+    } else {
+      const rejected = await verifyDigitalIssuance(input, user);
+      if (rejected) return rejected;
     }
     // 発行には顧客の必須情報（会社名・郵便番号・電話番号・住所・メール）が必要。
     const payload = input.payload as Record<string, unknown>;

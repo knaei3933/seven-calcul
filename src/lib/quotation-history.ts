@@ -42,6 +42,44 @@ export function printingMethodOf(record: QuotationRecord): "digital" | "gravure"
   return value === "gravure" ? "gravure" : "digital";
 }
 
+export function quotationRevisionPayload(record: QuotationRecord, now = new Date()): Record<string, unknown> {
+  const japan = { timeZone: "Asia/Tokyo" };
+  const issueDate = now.toLocaleString("sv-SE", japan);
+  const originalValidity = record.validUntil.slice(0, 10);
+  const keepDigitalValidity = printingMethodOf(record) === "digital" && Boolean(record.resultHash)
+    && /^\d{4}-\d{2}-\d{2}$/.test(originalValidity) && originalValidity >= issueDate.slice(0, 10);
+  const validUntil = keepDigitalValidity ? originalValidity
+    : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString("sv-SE", japan);
+  const restored: Record<string, unknown> = {
+    customerName: record.customerName,
+    customerContact: record.customerContact,
+    productName: record.productName,
+    sizeSummary: record.sizeSummary,
+    quantity: record.quantity,
+    fillingCostPerPiece: record.fillingCostPerPiece,
+    filmCostPerPiece: record.filmCostPerPiece,
+    filmMeterPrice: record.filmMeterPrice,
+    filmOrderLengthM: record.filmOrderLengthM,
+    taxRatePercent: record.taxRatePercent,
+    deliveryDate: record.deliveryDate,
+    paymentTerms: record.paymentTerms,
+    notes: record.notes,
+    calculationVersion: record.calculationVersion,
+    resultHash: record.resultHash,
+    subtotalDisplay: record.subtotal,
+    taxDisplay: record.tax,
+    grandTotalDisplay: record.grandTotal,
+    ...record.payload,
+    targetMargin: record.targetMargin,
+    revisionOf: record.quotationNumber,
+    issueDate,
+    validUntil,
+  };
+  // 発行済みPDFは不変。修正見積には新しい見積番号を割り当てる。
+  delete restored.quotationNumber;
+  return restored;
+}
+
 export function analyzeQuotation(record: QuotationRecord) {
   const payload = record.payload;
   const quantity = storedNumber(payload.quantity ?? record.quantity);

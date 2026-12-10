@@ -1,3 +1,4 @@
+import { defaultParameters } from "./constants";
 import { D } from "./decimal";
 import { getSqlClient, type SqlClient } from "./db";
 import type { CostParameters } from "./types";
@@ -202,4 +203,8 @@ export async function resolveFilmUnitPrices(
     result[row.band][row.tier] = row.unitPriceYenPerM;
   }
   return result;
+}
+
+export function resolveCurrentFilmUnitPrices(): Promise<CostParameters["filmUnitPrices"]> {
+  return resolveFilmUnitPrices(new Date().toISOString().slice(0, 10), defaultParameters.filmUnitPrices);
 }

@@ -7,7 +7,7 @@ import { formatCurrency, formatNumber } from "@/lib/serialization";
 import { CALCULATION_VERSION, sizeMaster } from "@/lib/constants";
 import { buildFilmQuotationFromRecord, buildFilmQuotationPdfFileName, buildQuotationPdfFileName, filmQuotationNumberFor, kaneiTrade } from "@/lib/film-quotation";
 import { D, Decimal } from "@/lib/decimal";
-import { analyzeQuotation, filmCompositionOf, printingMethodOf } from "@/lib/quotation-history";
+import { analyzeQuotation, filmCompositionOf, printingMethodOf, quotationRevisionPayload } from "@/lib/quotation-history";
 import { fileNameFromContentDisposition } from "@/lib/content-disposition";
 import {
   DEFAULT_FILM_COMPOSITION,
@@ -144,37 +144,7 @@ export default function HistoryClient({ currentUser }: { currentUser: Authentica
 
   const restore = (record: QuotationRecord) => {
     if (!canPerformOwnerWorkflowAction(currentUser, record)) return;
-    // 発行済みPDFは不変。復元は常に修正見積として新しい見積番号で発行する。
-    const nowJst = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Tokyo" });
-    const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
-      .toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
-    const restoredPayload: Record<string, unknown> = {
-      customerName: record.customerName,
-      customerContact: record.customerContact,
-      productName: record.productName,
-      sizeSummary: record.sizeSummary,
-      quantity: record.quantity,
-      fillingCostPerPiece: record.fillingCostPerPiece,
-      filmCostPerPiece: record.filmCostPerPiece,
-      filmMeterPrice: record.filmMeterPrice,
-      filmOrderLengthM: record.filmOrderLengthM,
-      taxRatePercent: record.taxRatePercent,
-      deliveryDate: record.deliveryDate,
-      paymentTerms: record.paymentTerms,
-      notes: record.notes,
-      calculationVersion: record.calculationVersion,
-      resultHash: record.resultHash,
-      subtotalDisplay: record.subtotal,
-      taxDisplay: record.tax,
-      grandTotalDisplay: record.grandTotal,
-      ...record.payload,
-      targetMargin: record.targetMargin,
-      revisionOf: record.quotationNumber,
-    };
-    delete restoredPayload.quotationNumber;
-    restoredPayload.issueDate = nowJst;
-    restoredPayload.validUntil = validUntil;
-    sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify(restoredPayload));
+    sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify(quotationRevisionPayload(record)));
     router.push("/quote");
   };
 

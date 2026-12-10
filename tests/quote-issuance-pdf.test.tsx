@@ -1,15 +1,20 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Blob as NodeBlob } from "node:buffer";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import QuotePage from "@/app/quote/quote-client";
-import { calculatePouchCost, type CalculationInput } from "@/lib/calculation";
+import { calculatePouchCost, type CalculationInput, type CostResult } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
 import { buildQuotationPdfFileName } from "@/lib/film-quotation";
 import { buildQuotationDraft, QUOTATION_DRAFT_KEY } from "@/lib/quotation-draft";
-import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
-import { QUOTATION_RESTORE_KEY, SIMULATOR_STALE_STATUS_KEY, type QuotationRecordInput } from "@/lib/quotation-shared";
+import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
+import { quotationRevisionPayload } from "@/lib/quotation-history";
+import { QUOTATION_RESTORE_KEY, SIMULATOR_STALE_STATUS_KEY, type QuotationRecord, type QuotationRecordInput } from "@/lib/quotation-shared";
+import type { ReturnedPublicProjection } from "@/lib/gravure-price-store";
 import { defaultGravureYSupplierRows } from "@/lib/sasche-gravure";
 import { formatCurrency } from "@/lib/serialization";
 
@@ -264,6 +269,7 @@ describe("quotation issuance canonical PDF", () => {
       },
       quantity: "50000",
       printingMethod: "digital",
+      parameters: defaultParameters,
       recommendationMode: true,
       selectedCandidateId: "",
       selectedCandidateTargetMargins: ["0.35"],
@@ -299,6 +305,155 @@ describe("quotation issuance canonical PDF", () => {
         calculationRequest,
         calculationChecklistSnapshot: JSON.parse(JSON.stringify(draft.calculationChecklistSnapshot)),
       },
+    });
+  });
+
+  it("recalculates a legacy digital draft before allowing the user to issue it", async () => {
+    const request: CalculationInput = {
+      spec: {
+        sizeKey: "tube-50x90", fillMlPerChamber: "3", connectedChambers: 2,
+        fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
+        bulkUnitPrice: "0", skuCount: 1,
+      },
+      quantity: "50000", printingMethod: "digital", recommendationMode: true, selectedCandidateId: "",
+      selectedCandidateTargetMargins: ["0.35"], targetMargins: ["0.35"],
+    };
+    const filmUnitPrices = { ...defaultParameters.filmUnitPrices, lte570: { ...defaultParameters.filmUnitPrices.lte570, "500": "405" } };
+    const result = calculatePouchCost({ ...request, parameters: { filmUnitPrices } });
+    const draft = buildQuotationDraft(result, {
+      quotationNumber: "", sourceHash: result.audit.resultJsonSha256, resultHash: result.audit.resultJsonSha256,
+      widthMm: "50", lengthMm: "90", connected: "2", skuNames: ["製品A"], targetMargin: "0.35",
+      printingMethod: "digital", filmComposition: "PET12+AL7+PET12+LLDPE50", webWidthMm: 476,
+      lanes: 4, pitchMm: "98", pitchAddMm: "8", prodMultiplier: 1, colorCount: 4,
+      lossRate: defaultParameters.lossRate, bulkUnitPrice: "0",
+    });
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify({ ...draft, calculationRequest: request }));
+    const submit = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "/api/calculate") {
+        expect(JSON.parse(String(init?.body))).toMatchObject({ spec: request.spec, parameters: {} });
+        return jsonResponse({ result });
+      }
+      const payload = JSON.parse(String((init?.body as FormData).get("payload"))) as QuotationRecordInput;
+      expect(payload.payload.calculationRequest).toMatchObject({ parameters: { filmUnitPrices } });
+      expect(payload.payload.calculationChecklistSnapshot).toMatchObject({ resultHash: result.audit.resultJsonSha256 });
+      return jsonResponse({ record: { id: 123, quotationNumber: payload.quotationNumber } }, 201);
+    });
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(submit));
+    const user = userEvent.setup();
+    render(<QuotePage />);
+    await user.click(screen.getByTestId("fill-test-data"));
+    expect(screen.getByTestId("digital-recalculation-warning")).toBeVisible();
+    expect(screen.getByTestId("save-history")).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "現行の単価で再計算" }));
+    await waitFor(() => expect(screen.getByTestId("save-history")).toBeEnabled());
+    await user.click(screen.getByTestId("save-history"));
+    await waitFor(() => expect(screen.getByTestId("issue-success")).toBeVisible());
+    expect(submit.mock.calls.map(([url]) => url)).toEqual(["/api/calculate", "/api/quotations"]);
+  });
+
+  describe("gravure revision with stored quotation records", () => {
+    let dbDirectory: string;
+    let cookie: string;
+
+    beforeAll(async () => {
+      dbDirectory = await mkdtemp(join(tmpdir(), "gravure-quote-revision-"));
+      vi.stubEnv("POUCH_QUOTATION_DB", join(dbDirectory, "quotes.db"));
+      const { createSession, createUser } = await import("@/lib/auth-store");
+      const author = await createUser({
+        email: "revision-test@727.co.jp", password: "local-test-password", name: "Revision Test", role: "user",
+      });
+      cookie = `pouch_session=${(await createSession(author.id)).token}`;
+    });
+
+    afterAll(async () => {
+      const { resetSqlClientForTest } = await import("@/lib/db");
+      await resetSqlClientForTest();
+      vi.unstubAllEnvs();
+      await rm(dbDirectory, { recursive: true, force: true });
+    });
+
+    const combinations = (["K", "Y"] as const).flatMap((route) => ([1, 2] as const).flatMap((chambers) => (
+      ["0.3", "0.35"].map((margin) => ({ route, chambers, margin }))
+    )));
+
+    it.each(combinations)("reissues $route, $chambers chambers, $margin with identical stored prices", async ({ route, chambers, margin }) => {
+      const { POST: calculatePost } = await import("@/app/api/calculate/route");
+      const { POST: issuePost } = await import("@/app/api/quotations/route");
+      const request: CalculationInput = {
+        spec: {
+          sizeKey: "tube-50x90", fillMlPerChamber: "3", connectedChambers: chambers,
+          fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
+          bulkUnitPrice: "0.14", skuCount: 1,
+        },
+        quantity: "50000", printingMethod: "digital", recommendationMode: true,
+        selectedCandidateId: "", selectedCandidateTargetMargins: [margin], targetMargins: [margin],
+      };
+      const calculate = (body: CalculationInput) => calculatePost(new Request("http://localhost/api/calculate", {
+        method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+      const candidatesResponse = await calculate(request);
+      expect(candidatesResponse.status).toBe(200);
+      const { candidates } = await candidatesResponse.json();
+      const candidate = candidates.find((item: { route: string }) => item.route === route);
+      expect(candidate).toBeDefined();
+      const selectedResponse = await calculate({ ...request, selectedCandidateId: candidate.id });
+      expect(selectedResponse.status).toBe(200);
+      const { result, returnedProjection } = await selectedResponse.json() as { result: CostResult; returnedProjection: ReturnedPublicProjection };
+      const draft = buildQuotationDraft(result, {
+        quotationNumber: "", sourceHash: result.audit.resultJsonSha256, resultHash: result.audit.resultJsonSha256,
+        widthMm: "50", lengthMm: "90", connected: String(chambers), skuNames: ["製品A"], targetMargin: margin,
+        printingMethod: "gravure", filmComposition: "PET12+AL7+PET12+LLDPE50", webWidthMm: 476,
+        lanes: 4, pitchMm: "98", pitchAddMm: "8", prodMultiplier: 1, colorCount: 4,
+        lossRate: defaultParameters.lossRate, bulkUnitPrice: "0.14",
+        pricingSnapshot: { ...returnedProjection.pricingSnapshot, publicProjection: returnedProjection },
+      });
+      sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(draft));
+
+      const records: QuotationRecord[] = [];
+      vi.stubGlobal("fetch", jsonResponseForPreviewOr(async (_url, init) => {
+        const form = init?.body as FormData;
+        const pdf = new File(["%PDF-atomic"], "quotation.pdf", { type: "application/pdf" });
+        Object.defineProperty(pdf, "arrayBuffer", { value: () => new NodeBlob(["%PDF-atomic"]).arrayBuffer() });
+        form.set("pdf", pdf);
+        const response = await issuePost({
+          headers: new Headers({ cookie, "content-type": "multipart/form-data" }), formData: async () => form,
+        } as Request);
+        const body = await response.clone().json();
+        expect(response.status, JSON.stringify(body.fields ?? body.error ?? "")).toBe(201);
+        expect(body.pdf.saved).toBe(true);
+        records.push(body.record as QuotationRecord);
+        return response;
+      }));
+      const user = userEvent.setup();
+      await issueQuotation(user);
+      const original = records[0];
+      expect(original.payload.calculationChecklistSnapshot).toBeUndefined();
+      expect(original.payload.gravureMarginBase).toMatchObject({
+        filmCostTotal: result.costComponents.film,
+      });
+      expect(Number(original.payload.bulkUnitDisplay)).toBeGreaterThan(0);
+      cleanup();
+
+      sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify(quotationRevisionPayload(original)));
+      render(<QuotePage initialQuotationNumber={`S7-REVISION-${route}-${chambers}-${margin}`} />);
+      cleanup();
+      render(<QuotePage initialQuotationNumber={`S7-REVISION-${route}-${chambers}-${margin}`} />);
+      expect(screen.queryByTestId("gravure-edited-warning")).not.toBeInTheDocument();
+      expect(screen.getByTestId("save-history")).toBeEnabled();
+      if (route === "Y" && chambers === 2 && margin === "0.35") {
+        const fillingAmount = screen.getByRole("textbox", { name: "充填・加工金額" });
+        fillingAmount.textContent = "100000";
+        fireEvent.blur(fillingAmount);
+        expect(screen.getByTestId("save-history")).toBeDisabled();
+        await user.click(screen.getByTestId("reset-automatic-pricing"));
+        expect(screen.getByTestId("save-history")).toBeEnabled();
+      }
+      await user.click(screen.getByTestId("save-history"));
+      await waitFor(() => expect(screen.getByTestId("issue-success")).toBeVisible());
+      const revision = records[1];
+      expect(revision.quotationNumber).not.toBe(original.quotationNumber);
+      expect(revision).toMatchObject({ subtotal: original.subtotal, tax: original.tax, grandTotal: original.grandTotal, targetMargin: margin });
+      for (const [field] of GRAVURE_SALES_LINE_FIELDS) expect(revision.payload[field]).toBe(original.payload[field]);
     });
   });
 

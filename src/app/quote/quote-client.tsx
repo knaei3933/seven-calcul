@@ -5,17 +5,19 @@ import { useRouter } from "next/navigation";
 import { D, Decimal, parseDecimal, sum } from "@/lib/decimal";
 import { formatCurrency, formatNumber } from "@/lib/serialization";
 import {
+  buildRecalculatedDigitalDraft,
   QUOTATION_DRAFT_KEY,
   parseQuotationDraft,
   type QuotationDraft,
 } from "@/lib/quotation-draft";
+import { isCalculationRequest } from "@/lib/calculation-provenance";
 import {
   DEFAULT_FILM_COMPOSITION,
   QUOTATION_RESTORE_KEY,
   SIMULATOR_STALE_STATUS_KEY,
 } from "@/lib/quotation-shared";
 import { CONNECTED_FILLING_SURCHARGE, sizeMaster } from "@/lib/constants";
-import { allocateGravureSales, BULK_SELLING_MARKUP, calculateCopperQuotation, calculateCustomQuotationTotal, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE } from "@/lib/quotation-pricing";
+import { allocateGravureSales, BULK_SELLING_MARKUP, calculateCopperQuotation, calculateCustomQuotationTotal, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE, GRAVURE_SALES_LINE_FIELDS, type GravureSalesLineField } from "@/lib/quotation-pricing";
 import { shortIssuerContactName } from "@/lib/issuer-contact";
 import { fileNameFromContentDisposition } from "@/lib/content-disposition";
 import {
@@ -31,7 +33,7 @@ const LAST_CHECKLIST_URL_KEY = "pouch-last-checklist-url-v1";
 const ACTIVE_REVISION_KEY = "pouch-active-quotation-revision-v1";
 import type { PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import type { CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
-import type { CalculationInput } from "@/lib/calculation";
+import type { CalculationInput, CostResult } from "@/lib/calculation";
 import type { CanonicalPublicProjection } from "@/lib/gravure-price-store";
 import { serializeQuotationPreviewToHtmlDocument } from "@/lib/quote-preview-svg";
 import { formatQuoteNotesForSheet, parseQuoteNotesFromSheet } from "@/lib/quote-notes";
@@ -125,7 +127,11 @@ type QuoteForm = {
   filmMeterPrice: string;
   filmOrderLengthM: string;
   calculationFilmTotal: string;
-  savedGravureMarginBase: (GravureMarginCosts & { quantity: string; connectedChambers?: number }) | null;
+  savedGravureMarginBase: (GravureMarginCosts & {
+    quantity: string;
+    connectedChambers?: number;
+    sales?: { margin: string; lines: Record<GravureSalesLineField, string> };
+  }) | null;
   targetMargin: string;
   taxRatePercent: string;
   deliveryDate: string;
@@ -136,7 +142,29 @@ type QuoteForm = {
   footerNote: string;
   purchaseOrderJson: string;
   calculationRequestJson: string;
+  digitalFilmPriceApproval: string;
   pricingSnapshotJson: string;
+};
+
+const automaticPriceDisplay = {
+  pricePerPieceDisplay: "",
+  fillingUnitDisplay: "",
+  fillingAmountDisplay: "",
+  bulkUnitDisplay: "",
+  bulkAmountDisplay: "",
+  setupUnitDisplay: "",
+  setupAmountDisplay: "",
+  filmUnitDisplay: "",
+  filmPouchUnitDisplay: "",
+  filmAmountDisplay: "",
+  copperUnitDisplay: "",
+  copperAmountDisplay: "",
+  customUnitDisplay: "",
+  customAmountDisplay: "",
+  adjustmentDisplay: "",
+  subtotalDisplay: "",
+  taxDisplay: "",
+  grandTotalDisplay: "",
 };
 
 class QuotationPdfError extends Error {}
@@ -364,6 +392,7 @@ const defaultQuote: QuoteForm = {
   footerNote: "本お見積りに関するご不明点は、下記連絡先までお気軽にお問い合わせください。",
   purchaseOrderJson: "",
   calculationRequestJson: "",
+  digitalFilmPriceApproval: "",
   pricingSnapshotJson: "",
 };
 
@@ -622,6 +651,9 @@ export default function PrintableQuotationPage({
   const [issueSuccessMessage, setIssueSuccessMessage] = useState("");
   const [quoteDraftStale, setQuoteDraftStale] = useState(false);
   const [quoteDraftStaleReason, setQuoteDraftStaleReason] = useState("");
+  const [digitalRecalculationRequired, setDigitalRecalculationRequired] = useState(false);
+  const [recalculatingDigital, setRecalculatingDigital] = useState(false);
+  const [digitalRecalculated, setDigitalRecalculated] = useState(false);
   // 修正発行中にシミュレーター条件が変わった場合も警告を表示する（発行はブロックしない）。
   const [revisionSimulatorChanged, setRevisionSimulatorChanged] = useState(false);
   const [selectedCandidateShortage, setSelectedCandidateShortage] = useState(false);
@@ -1027,6 +1059,18 @@ export default function PrintableQuotationPage({
               ? connectedChambers
               : undefined,
           };
+          if (restoredForm.pricingSnapshotJson && GRAVURE_SALES_LINE_FIELDS.every(([field]) => parseDecimal(restoredForm[field])?.gte(0))) {
+            const lines = Object.fromEntries(GRAVURE_SALES_LINE_FIELDS.map(([field]) => (
+              [field, restoredForm[field]]
+            ))) as Record<GravureSalesLineField, string>;
+            restoredForm.savedGravureMarginBase.sales = { margin: restoredForm.targetMargin, lines };
+            // 保存済み販売明細を自動計算の初期値にし、手入力欄から外す。
+            for (const [field] of GRAVURE_SALES_LINE_FIELDS) restoredForm[field] = "";
+            restoredForm.pricePerPieceDisplay = "";
+            restoredForm.subtotalDisplay = "";
+            restoredForm.taxDisplay = "";
+            restoredForm.grandTotalDisplay = "";
+          }
         }
         setForm(restoredForm);
         const restoredChecklistSnapshot = restored.calculationChecklistSnapshot ?? null;
@@ -1099,6 +1143,7 @@ export default function PrintableQuotationPage({
           targetMargin: draft.targetMargin,
           purchaseOrderJson: draft.purchaseOrder ? JSON.stringify(draft.purchaseOrder) : "",
           calculationRequestJson: draft.calculationRequest ? JSON.stringify(draft.calculationRequest) : "",
+          digitalFilmPriceApproval: draft.digitalFilmPriceApproval ?? "",
           pricingSnapshotJson: draft.pricingSnapshot ? JSON.stringify(draft.pricingSnapshot) : "",
         }));
         setPurchaseOrder(draft.purchaseOrder ?? null);
@@ -1153,6 +1198,7 @@ export default function PrintableQuotationPage({
       return false;
     }
     if (issuanceInFlightRef.current) return false;
+    if (digitalDraftNeedsRecalculation || recalculatingDigital) return false;
     if (!totals) return false;
     if (!shownTotals) return false;
     if (!issueReady) {
@@ -1281,6 +1327,7 @@ export default function PrintableQuotationPage({
             calculationRequest: form.calculationRequestJson
               ? JSON.parse(form.calculationRequestJson) as CalculationInput
               : undefined,
+            digitalFilmPriceApproval: form.digitalFilmPriceApproval || undefined,
             pricingSnapshot: form.pricingSnapshotJson ? JSON.parse(form.pricingSnapshotJson) : undefined,
             purchaseOrder: savedPurchaseOrder,
             calculationChecklistSnapshot: calculationChecklistSnapshot,
@@ -1318,7 +1365,16 @@ export default function PrintableQuotationPage({
         };
         created?: boolean;
       };
-      if (!response.ok) throw new Error(payload.message ?? payload.error ?? "save_failed");
+      if (!response.ok) {
+        if (form.printingMethod === "digital" && sourceVersion && (payload.error === "digital_film_prices_changed"
+          || payload.error === "calculation_provenance_invalid")) {
+          setDigitalRecalculationRequired(true);
+          setDigitalRecalculated(false);
+        }
+        throw new Error(payload.message ?? (payload.error === "calculation_provenance_invalid" && form.printingMethod === "digital"
+          ? "この下書きの計算条件を確認できません。発行するには再計算してください。"
+          : payload.error) ?? "save_failed");
+      }
       const savedRecord = payload.record;
       const quotationId = Number(savedRecord?.id);
       const quotationNumber = typeof savedRecord?.quotationNumber === "string"
@@ -1450,11 +1506,28 @@ export default function PrintableQuotationPage({
   });
   const unresolvedQuoteOwner = ownerDomain === "unresolved" || !ownerProfile;
   const issueReady = valid && missingIssueFields.length === 0 && !unresolvedQuoteOwner;
-  const linkedQuoteActionsDisabled = !valid || unresolvedQuoteOwner || saving || quoteDraftStale;
-  const issueButtonDisabled = !issueReady || saving || quoteDraftStale;
+  const digitalRequest = useMemo(() => {
+    if (form.printingMethod !== "digital" || !form.calculationRequestJson) return null;
+    try {
+      const request: unknown = JSON.parse(form.calculationRequestJson);
+      return isCalculationRequest(request) ? request : null;
+    } catch {
+      return null;
+    }
+  }, [form.calculationRequestJson, form.printingMethod]);
+  const missingDigitalChecklist = Boolean(form.revisionOf && !calculationChecklistSnapshot);
+  const digitalDraftNeedsRecalculation = form.printingMethod === "digital" && Boolean(sourceVersion)
+    && (digitalRecalculationRequired || !digitalRequest || !calculationChecklistSnapshot
+      || (!form.revisionOf && !digitalRequest.parameters?.filmUnitPrices));
+  const linkedQuoteActionsDisabled = !valid || unresolvedQuoteOwner || saving || quoteDraftStale || recalculatingDigital;
+  const issueButtonDisabled = !issueReady || saving || quoteDraftStale || digitalDraftNeedsRecalculation || recalculatingDigital;
   const isGravureQuote = form.printingMethod === "gravure"
     || /"printingMode"?|"printingMethod"\s*:\s*"gravure"/.test(form.calculationRequestJson);
   const hasGravurePricingSnapshot = form.printingMethod === "gravure" && Boolean(form.pricingSnapshotJson);
+  const savedGravureBase = hasGravurePricingSnapshot && form.savedGravureMarginBase?.quantity === form.quantity
+    ? form.savedGravureMarginBase : null;
+  const savedSales = savedGravureBase?.sales?.margin === form.targetMargin ? savedGravureBase.sales.lines : null;
+  const savedLine = (field: GravureSalesLineField) => parseDecimal(savedSales?.[field]);
   const deliveryDateForQuote = isGravureQuote
     ? GRAVURE_DELIVERY_DATE
     : form.deliveryDate || DIGITAL_DELIVERY_DATE;
@@ -1466,17 +1539,16 @@ export default function PrintableQuotationPage({
     const taxRate = parsedTaxRatePercent.div(100);
     // グラビアは ①+②+③ の原価合計に目標利益率を適用する（シミュレーター・サーバーと同じ配分関数）。
     const gravureAllocation = form.printingMethod === "gravure" ? (() => {
-      const savedBase = form.savedGravureMarginBase?.quantity === form.quantity ? form.savedGravureMarginBase : null;
       const variableProcessing = parseDecimal(calculationChecklistSnapshot?.variableProcessingTotal);
       const fixedLotCost = parseDecimal(calculationChecklistSnapshot?.fixedLotCost);
-      const processingCostTotal = parseDecimal(savedBase?.processingCostTotal)
+      const processingCostTotal = parseDecimal(savedGravureBase?.processingCostTotal)
         ?? (variableProcessing && fixedLotCost
           ? variableProcessing.plus(fixedLotCost)
           : (parsedPricingFillingCost ?? parsedFillingCost).times(quantity));
-      const filmCostTotal = parseDecimal(savedBase?.filmCostTotal)
+      const filmCostTotal = parseDecimal(savedGravureBase?.filmCostTotal)
         ?? parseDecimal(calculationChecklistSnapshot?.film?.filmTotal)
         ?? (parseDecimal(form.calculationFilmTotal)?.gt(0) ? D(form.calculationFilmTotal) : parsedFilmCost.times(quantity));
-      const connectedChambers = savedBase?.connectedChambers ?? calculationChecklistSnapshot?.connectedChambers
+      const connectedChambers = savedGravureBase?.connectedChambers ?? calculationChecklistSnapshot?.connectedChambers
         ?? Number(form.sizeSummary.match(/([1-4])連/)?.[1] ?? 1);
       return allocateGravureSales({
         quantity,
@@ -1565,10 +1637,10 @@ export default function PrintableQuotationPage({
     // 見積単価（充填・加工／フィルムm単価）は小数第1位で切り上げる。
     const roundUnit = (value: typeof totals.pricePerPiece) => value.toDecimalPlaces(1, Decimal.ROUND_UP);
     const totalPriceInput = parseDecimal(form.pricePerPieceDisplay) ?? totals.pricePerPiece;
-    const bulkUnit = parseDecimal(form.bulkUnitDisplay) ?? roundUnit(totals.bulkSellingUnit);
-    const bulkAmount = parseDecimal(form.bulkAmountDisplay) ?? totals.bulkSellingTotal;
-    const setupUnit = parseDecimal(form.setupUnitDisplay) ?? totals.setupSellingUnit;
-    const setupAmount = parseDecimal(form.setupAmountDisplay) ?? totals.setupSaleTotal;
+    const bulkUnit = parseDecimal(form.bulkUnitDisplay) ?? savedLine("bulkUnitDisplay") ?? roundUnit(totals.bulkSellingUnit);
+    const bulkAmount = parseDecimal(form.bulkAmountDisplay) ?? savedLine("bulkAmountDisplay") ?? totals.bulkSellingTotal;
+    const setupUnit = parseDecimal(form.setupUnitDisplay) ?? savedLine("setupUnitDisplay") ?? totals.setupSellingUnit;
+    const setupAmount = parseDecimal(form.setupAmountDisplay) ?? savedLine("setupAmountDisplay") ?? totals.setupSaleTotal;
     const targetTotal = Decimal.max(
       totalPriceInput.times(totals.quantity)
         .minus(bulkAmount)
@@ -1583,7 +1655,7 @@ export default function PrintableQuotationPage({
         ? D(purchaseOrder.colorCount)
         : D(1);
     const automaticCopperColorUnit = totals.copperColorUnit ?? D(0);
-    const copperColorUnit = parseDecimal(form.copperUnitDisplay) ?? automaticCopperColorUnit;
+    const copperColorUnit = parseDecimal(form.copperUnitDisplay) ?? savedLine("copperUnitDisplay") ?? automaticCopperColorUnit;
     const copperAmount = parseDecimal(form.copperAmountDisplay) ?? copperColorUnit.times(copperColorCount);
     const copperUnit = totals.quantity.gt(0) ? copperAmount.div(totals.quantity) : D(0);
     const customQuantity = parseDecimal(form.customQuantity) ?? D(1);
@@ -1597,8 +1669,8 @@ export default function PrintableQuotationPage({
       && !parseDecimal(form.fillingUnitDisplay)
       && !parseDecimal(form.pricePerPieceDisplay);
     if (gravureAutomatic && totals.gravureAllocation) {
-      filmMeterUnit = totals.gravureAllocation.filmMeterUnit;
-      fillingUnit = totals.gravureAllocation.fillingUnit;
+      filmMeterUnit = savedLine("filmUnitDisplay") ?? totals.gravureAllocation.filmMeterUnit;
+      fillingUnit = savedLine("fillingUnitDisplay") ?? totals.gravureAllocation.fillingUnit;
     } else if (isGravure) {
       // 手入力時: グラビアの客提示フィルムm単価は基本100〜200円の帯に制限する。
       // ただしマスター原価が200円/mを超える場合は原価未満にしない。
@@ -1631,10 +1703,13 @@ export default function PrintableQuotationPage({
           : D(0));
     }
     // フィルム金額は円単位で確定する（円未満は四捨五入）。m単価は小数第1位の切り上げ値を表示する。
-    const filmAmount = filmMeterUnit.times(totals.filmOrderLength).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+    const filmAmount = (gravureAutomatic ? savedLine("filmAmountDisplay") : null)
+      ?? filmMeterUnit.times(totals.filmOrderLength).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
     const bulkUnitFinal = bulkUnit;
     const bulkAmountFinal = bulkAmount;
-    const fillingAmount = parseDecimal(form.fillingAmountDisplay) ?? fillingUnit.times(totals.quantity);
+    const fillingAmount = parseDecimal(form.fillingAmountDisplay)
+      ?? (gravureAutomatic ? savedLine("fillingAmountDisplay") : null)
+      ?? fillingUnit.times(totals.quantity);
     const customAmount = totals.customSaleTotal;
     const setupAmountFinal = setupAmount;
     const filmPouchUnit = totals.quantity.gt(0) ? filmAmount.div(totals.quantity) : D(0);
@@ -1686,21 +1761,22 @@ export default function PrintableQuotationPage({
   const gravureMargin = totals?.gravureAllocation ?? null;
   const gravureEditedFields = (() => {
     if (!gravureMargin || !shownTotals || !hasGravurePricingSnapshot) return [];
-    const lines = D(gravureMargin.fillingAmount)
-      .plus(gravureMargin.filmAmount)
-      .plus(totals!.copperAmount)
-      .plus(totals!.customSaleTotal)
-      .plus(totals!.bulkSellingTotal)
-      .plus(totals!.setupSaleTotal);
+    const expectedFillingAmount = savedLine("fillingAmountDisplay") ?? gravureMargin.fillingAmount;
+    const expectedFilmAmount = savedLine("filmAmountDisplay") ?? gravureMargin.filmAmount;
+    const expectedCopperAmount = savedLine("copperAmountDisplay") ?? totals!.copperAmount;
+    const expectedCustomAmount = savedLine("customAmountDisplay") ?? totals!.customSaleTotal;
+    const expectedBulkAmount = savedLine("bulkAmountDisplay") ?? totals!.bulkSellingTotal;
+    const expectedSetupAmount = savedLine("setupAmountDisplay") ?? totals!.setupSaleTotal;
+    const lines = sum([expectedFillingAmount, expectedFilmAmount, expectedCopperAmount, expectedCustomAmount, expectedBulkAmount, expectedSetupAmount]);
     const expected: [string, Decimal, string][] = [
-      ["充填・加工単価", gravureMargin.fillingUnit, shownTotals.fillingUnit],
-      ["充填・加工金額", gravureMargin.fillingAmount, shownTotals.fillingAmount],
-      ["フィルムm単価", gravureMargin.filmMeterUnit, shownTotals.filmUnit],
-      ["フィルム金額", gravureMargin.filmAmount, shownTotals.filmAmount],
-      ["銅版金額", totals!.copperAmount, shownTotals.copperAmount],
-      ["カスタム金額", totals!.customSaleTotal, shownTotals.customAmount],
-      ["バルク金額", totals!.bulkSellingTotal, shownTotals.bulkAmount],
-      ["セットアップ金額", totals!.setupSaleTotal, shownTotals.setupAmount],
+      ["充填・加工単価", savedLine("fillingUnitDisplay") ?? gravureMargin.fillingUnit, shownTotals.fillingUnit],
+      ["充填・加工金額", expectedFillingAmount, shownTotals.fillingAmount],
+      ["フィルムm単価", savedLine("filmUnitDisplay") ?? gravureMargin.filmMeterUnit, shownTotals.filmUnit],
+      ["フィルム金額", expectedFilmAmount, shownTotals.filmAmount],
+      ["銅版金額", expectedCopperAmount, shownTotals.copperAmount],
+      ["カスタム金額", expectedCustomAmount, shownTotals.customAmount],
+      ["バルク金額", expectedBulkAmount, shownTotals.bulkAmount],
+      ["セットアップ金額", expectedSetupAmount, shownTotals.setupAmount],
       ["小計", lines, shownTotals.subtotal],
     ];
     const edited = expected.filter(([, value, shown]) => !(parseDecimal(shown)?.eq(value) ?? false)).map(([label]) => label);
@@ -1708,26 +1784,74 @@ export default function PrintableQuotationPage({
     return edited;
   })();
   const gravureIssueBlocked = gravureEditedFields.length > 0;
-  const resetToAutomaticPricing = () => applyPatch({
-    pricePerPieceDisplay: "",
-    fillingUnitDisplay: "",
-    fillingAmountDisplay: "",
-    bulkUnitDisplay: "",
-    bulkAmountDisplay: "",
-    setupUnitDisplay: "",
-    setupAmountDisplay: "",
-    filmUnitDisplay: "",
-    filmPouchUnitDisplay: "",
-    filmAmountDisplay: "",
-    copperUnitDisplay: "",
-    copperAmountDisplay: "",
-    customUnitDisplay: "",
-    customAmountDisplay: "",
-    adjustmentDisplay: "",
-    subtotalDisplay: "",
-    taxDisplay: "",
-    grandTotalDisplay: "",
-  });
+  const resetToAutomaticPricing = () => applyPatch(automaticPriceDisplay);
+
+  const recalculateDigitalDraft = async () => {
+    if (!digitalRequest || recalculatingDigital || saving) return;
+    setRecalculatingDigital(true);
+    setSaveError("");
+    try {
+      const { filmUnitPrices: _oldPrices, ...parameters } = digitalRequest.parameters ?? {};
+      const request = { ...digitalRequest, parameters };
+      const response = await fetch("/api/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const { result } = await response.json() as { result?: CostResult };
+      if (!response.ok || result?.printingMethod !== "digital") throw new Error("digital_recalculation_failed");
+      const draft = buildRecalculatedDigitalDraft(result, request, { ...form, selectedCandidateShortage });
+      if (!draft.calculationRequest?.parameters?.filmUnitPrices || !draft.calculationChecklistSnapshot) {
+        throw new Error("digital_recalculation_failed");
+      }
+      const calculatedFields = {
+        ...automaticPriceDisplay,
+        quantity: draft.quantity,
+        fillingCostPerPiece: draft.fillingCostPerPiece,
+        pricingFillingCostPerPiece: draft.pricingFillingCostPerPiece ?? "",
+        bulkCostPerPiece: draft.bulkCostPerPiece ?? "0",
+        customLotCost: draft.customLotCost,
+        customQuantity: draft.customQuantity,
+        setupCost: draft.setupCost ?? "0",
+        setupQuantity: draft.setupQuantity ?? "1",
+        filmCostPerPiece: draft.filmCostPerPiece,
+        filmMeterPrice: draft.filmMeterPrice,
+        filmOrderLengthM: draft.filmOrderLengthM,
+        calculationFilmTotal: draft.calculationFilmTotal,
+        calculationRequestJson: JSON.stringify(draft.calculationRequest),
+        purchaseOrderJson: JSON.stringify(draft.purchaseOrder ?? null),
+        digitalFilmPriceApproval: "",
+      };
+      const nextPurchaseOrder = draft.purchaseOrder ?? null;
+      const nextChecklist = draft.calculationChecklistSnapshot;
+      if (form.revisionOf) {
+        sessionStorage.setItem(ACTIVE_REVISION_KEY, JSON.stringify({
+          form: { ...form, ...calculatedFields },
+          purchaseOrder: nextPurchaseOrder,
+          calculationChecklistSnapshot: nextChecklist,
+          sourceVersion: draft.resultHash,
+          selectedCandidateShortage,
+          checklistUrl,
+        }));
+      } else {
+        sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(draft));
+      }
+      sessionStorage.removeItem(SIMULATOR_STALE_STATUS_KEY);
+      applyPatch(calculatedFields);
+      setPurchaseOrder(nextPurchaseOrder);
+      setCalculationChecklistSnapshot(nextChecklist);
+      setSourceVersion(draft.resultHash);
+      setQuoteDraftStale(false);
+      setRevisionSimulatorChanged(false);
+      setDigitalRecalculationRequired(false);
+      setDigitalRecalculated(true);
+    } catch {
+      setSaveError("再計算できませんでした。もう一度お試しいただくか、シミュレーターから計算し直してください。");
+    } finally {
+      setRecalculatingDigital(false);
+    }
+  };
 
   const selectedSascheCandidate = (calculationChecklistSnapshot?.sascheCandidates ?? [])
     .find((candidate) => candidate.id === form.sascheCandidateId) ?? null;
@@ -2206,9 +2330,10 @@ export default function PrintableQuotationPage({
                 ) : (
                   <span className="chip chip-muted">未連携</span>
                 )}
-                {quoteDraftStale ? <span className="chip chip-warn">要再計算</span> : null}
+                {quoteDraftStale || digitalDraftNeedsRecalculation ? <span className="chip chip-warn">要再計算</span> : null}
                 {selectedCandidateShortage ? <span className="chip chip-info">数量調整</span> : null}
-                {issueReady ? <span className="chip chip-ok">発行可能</span> : <span className="chip chip-warn">入力不足</span>}
+                {!issueReady ? <span className="chip chip-warn">入力不足</span>
+                  : !quoteDraftStale && !digitalDraftNeedsRecalculation ? <span className="chip chip-ok">発行可能</span> : null}
               </div>
             </div>
             <div className="toolbar-actions no-print">
@@ -2225,12 +2350,30 @@ export default function PrintableQuotationPage({
               >
                 {pdfDownloading ? "出力中..." : "PDF出力（A4）"}
               </button>
-              <button className="button secondary" type="button" disabled={linkedQuoteActionsDisabled || checklistOpening || gravureIssueBlocked} title="現在の見積内容を保存し、計算確認チェックリストを開きます" data-testid="open-checklist" onClick={() => void openChecklist()}>
+              <button className="button secondary" type="button" disabled={linkedQuoteActionsDisabled || checklistOpening || gravureIssueBlocked || digitalDraftNeedsRecalculation} title="現在の見積内容を保存し、計算確認チェックリストを開きます" data-testid="open-checklist" onClick={() => void openChecklist()}>
                 {checklistOpening ? "作成中..." : "計算確認チェックリスト"}
               </button>
             </div>
           </div>
           <div className="quote-header-meta">
+            {digitalDraftNeedsRecalculation ? (
+              <div className="header-alert" role="alert" data-testid="digital-recalculation-warning">
+                {missingDigitalChecklist
+                  ? "修正見積の計算チェックリストがありません。保存済みの単価で続けるには、履歴から元の見積書を復元し直してください。"
+                  : "発行に必要な原反単価の計算根拠を確認できません。現行のマスター単価で再計算してください。"}
+                {missingDigitalChecklist ? (
+                  <button className="button secondary" type="button" onClick={() => router.push("/history")}>履歴に戻る</button>
+                ) : null}
+                {digitalRequest ? (
+                  <button className="button secondary" type="button" disabled={recalculatingDigital || saving} onClick={() => void recalculateDigitalDraft()}>
+                    {recalculatingDigital ? "再計算中..." : "現行の単価で再計算"}
+                  </button>
+                ) : (
+                  <button className="button secondary" type="button" onClick={() => { sessionStorage.removeItem(ACTIVE_REVISION_KEY); router.push("/"); }}>シミュレーターで再計算</button>
+                )}
+              </div>
+            ) : null}
+            {digitalRecalculated ? <p className="header-note" role="status">現行の原反単価で再計算しました。金額を確認してから発行してください。</p> : null}
             {quoteDraftStale ? (
               <p className="header-alert" role="alert" data-testid="stale-quote-warning">
                 {quoteDraftStaleReason === "margin-not-recalculated"

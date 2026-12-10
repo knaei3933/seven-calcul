@@ -97,6 +97,7 @@ export interface CostResult {
     inputJsonSha256: string;
     governedInputJson: string;
     resultJsonSha256: string;
+    digitalFilmPriceApproval?: string;
     pricingSnapshot?: {
       id: string;
       sha256: string;

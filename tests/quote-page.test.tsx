@@ -3,6 +3,9 @@ import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import QuotePage from "@/app/quote/quote-client";
+import { calculatePouchCost, type CalculationInput } from "@/lib/calculation";
+import { defaultParameters } from "@/lib/constants";
+import { buildRecalculatedDigitalDraft } from "@/lib/quotation-draft";
 
 afterEach(async () => {
   cleanup();
@@ -101,6 +104,22 @@ function issuancePayload(init?: RequestInit): { payload: Record<string, unknown>
 
 function latestIssuanceInit(fetchMock: { mock: { calls: Array<[RequestInfo | URL, RequestInit?]> } }): RequestInit | undefined {
   return fetchMock.mock.calls.filter(([url]) => String(url) === "/api/quotations").at(-1)?.[1];
+}
+
+function digitalQuoteDraft(skuNames: string[], quantity: string, connectedChambers: 1 | 2) {
+  const request: CalculationInput = {
+    spec: {
+      sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers,
+      fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
+      bulkUnitPrice: "0", skuCount: skuNames.length, skuNames,
+      skuQuantities: skuNames.map(() => String(Number(quantity) / skuNames.length)),
+    },
+    quantity, printingMethod: "digital", parameters: defaultParameters,
+    recommendationMode: true, selectedCandidateId: "", selectedCandidateTargetMargins: ["0.4"],
+  };
+  return buildRecalculatedDigitalDraft(calculatePouchCost(request), request, {
+    quotationNumber: "", skuNames, targetMargin: "0.4", filmComposition: "PET12+AL7+PET12+LLDPE50",
+  });
 }
 
 describe("quotation page stale draft", () => {
@@ -309,18 +328,7 @@ describe("quotation page stale draft", () => {
 
   it("keeps adjusted-plan quotation output available while showing its basis", async () => {
     sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify({
-      productSummary: "不足参考プラン",
-      sizeSummary: "60×120mm / 2連",
-      quantity: "49000",
-      targetMargin: "0.4",
-      fillingCostPerPiece: "5",
-      filmCostPerPiece: "10",
-      filmMeterPrice: "280",
-      filmOrderLengthM: "3500",
-      totalCostPerPiece: "16.7",
-      calculationVersion: "simulator-linked",
-      resultHash: "shortage-reference",
-      calculationFilmTotal: "495096",
+      ...digitalQuoteDraft([""], "49000", 2),
       originalQuantity: "50000",
       selectedCandidateShortage: true,
     }));
@@ -361,22 +369,8 @@ describe("quotation page stale draft", () => {
       return atomicIssuanceResponse({ id: 71, quotationNumber: "S7-MANUAL-EDIT" });
     });
     vi.stubGlobal("fetch", withFontFetch(fetchMock));
-    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify({
-      productSummary: "充填物1",
-      sizeSummary: "60×80mm / 1連",
-      quantity: "10000",
-      targetMargin: "0.4",
-      fillingCostPerPiece: "53.8",
-      setupCost: "0",
-      setupQuantity: "",
-      filmCostPerPiece: "20.1",
-      filmMeterPrice: "402",
-      filmOrderLengthM: "500",
-      totalCostPerPiece: "73.9",
-      calculationVersion: "simulator-linked",
-      resultHash: "manual-edit-check",
-      calculationFilmTotal: "201000",
-    }));
+    const draft = digitalQuoteDraft([""], "10000", 1);
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(draft));
     render(<QuotePage />);
 
     await user.type(screen.getByLabelText("会社名 ★"), "単価修正株式会社");
@@ -408,7 +402,7 @@ describe("quotation page stale draft", () => {
     expect(body.payload.taxDisplay).toBe("112500");
     expect(body.payload.grandTotalDisplay).toBe("1237500");
     // 원가 기준은 수동 수정의 영향을 받지 않는다.
-    expect(body.fillingCostPerPiece).toBe("53.8");
+    expect(body.fillingCostPerPiece).toBe(draft.fillingCostPerPiece);
   });
 
   it("carries simulator SKU product names into the quotation and history record", async () => {
@@ -422,21 +416,7 @@ describe("quotation page stale draft", () => {
       });
     });
     vi.stubGlobal("fetch", withFontFetch(fetchMock));
-    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify({
-      productSummary: "レモン琺瑯 / 充填物2",
-      sizeSummary: "60×80mm / 2連",
-      quantity: "10000",
-      targetMargin: "0.4",
-      fillingCostPerPiece: "53.8",
-      filmCostPerPiece: "20.1",
-      filmMeterPrice: "402",
-      filmOrderLengthM: "500",
-      totalCostPerPiece: "73.9",
-      calculationVersion: "simulator-linked",
-      resultHash: "sku-name-transfer-check",
-      calculationFilmTotal: "201000",
-      skuNamesRaw: ["レモン琺瑯", "充填物2"],
-    }));
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalQuoteDraft(["レモン琺瑯", "充填物2"], "10000", 2)));
     render(<QuotePage />);
 
     await user.type(screen.getByLabelText("会社名 ★"), "SKU名称株式会社");

@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
-import { calculatePouchCost } from "@/lib/calculation";
+import { calculatePouchCost, type CostResult } from "@/lib/calculation";
 import { QuotationValidationError } from "@/lib/digital-film";
 import { getSessionUser } from "@/lib/api-auth";
-import { resolveFilmUnitPrices } from "@/lib/film-price-store";
-import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
+import { digitalFilmPricesHash, signDigitalFilmPriceApproval } from "@/lib/digital-film-authority";
+import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
+import { GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
+import type { CostParameters } from "@/lib/types";
 import {
   assertDurableGravureDatabase,
   buildPublicProjection,
@@ -83,47 +85,47 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
     }
 
-    // Digital remains the legacy UTC contract; explicit simulator values win.
-    let digitalValues = (input.parameters as { filmUnitPrices?: typeof defaultParameters.filmUnitPrices } | undefined)?.filmUnitPrices;
-    if (!digitalValues) {
-      const today = new Date().toISOString().slice(0, 10);
-      digitalValues = await resolveFilmUnitPrices(today, defaultParameters.filmUnitPrices);
-      const parameters = (input.parameters ?? {}) as Record<string, unknown>;
-      parameters.filmUnitPrices = digitalValues;
-      input.parameters = parameters;
-    }
+    // 手入力での試算は可能。発行に使える承認は原反マスター管理者の計算に限る。
+    const masterPrices = await resolveCurrentFilmUnitPrices();
+    const parameters = (input.parameters ?? {}) as Partial<CostParameters>;
+    const digitalValues = parameters.filmUnitPrices ?? masterPrices;
+    const pricesHash = digitalFilmPricesHash(digitalValues);
+    if (!pricesHash) throw new QuotationValidationError("invalid_film_unit_prices");
+    const masterHash = digitalFilmPricesHash(masterPrices);
+    input.parameters = { ...parameters, filmUnitPrices: digitalValues };
+    const approveDigitalPrices = (result: CostResult) => {
+      if (result.printingMethod === "digital" && masterHash && pricesHash !== masterHash) {
+        result.audit.digitalFilmPriceApproval = signDigitalFilmPriceApproval(
+          user, result.audit.resultJsonSha256, pricesHash, masterHash,
+        );
+      }
+    };
 
-    if (recommendationMasterUnavailable) {
+    if (!gravureRequest || recommendationMasterUnavailable) {
       const result = calculatePouchCost(input as never);
       const originalResult = input.selectedCandidateId
         ? calculatePouchCost({ ...(input as object), selectedCandidateId: "" } as never)
         : result;
-      return NextResponse.json({ result, originalResult, candidates: result.recommendationCandidates ?? [] });
-    }
-
-    if (!gravureRequest) {
-      const result = calculatePouchCost(input as never);
-      const originalResult = input.selectedCandidateId
-        ? calculatePouchCost({ ...(input as object), selectedCandidateId: "" } as never)
-        : result;
+      approveDigitalPrices(result);
+      if (originalResult !== result) approveDigitalPrices(originalResult);
       return NextResponse.json({ result, originalResult, candidates: result.recommendationCandidates ?? [] });
     }
 
     const asOf = tokyoDate();
     const resolved = await resolveGravureMasters(asOf);
-    const parameters = (input.parameters ?? {}) as Record<string, unknown>;
     // Simulator K inputs are superseded by the one active source set. With no
     // active set, the exact current derived defaults remain the fallback.
     const { defaultGravureRollParameters } = await import("@/lib/gravure-roll");
     input.gravureParameters = resolved.kSet?.derived ?? defaultGravureRollParameters();
     input.gravureYRows = resolved.yRows;
-    input.parameters = parameters;
 
     const augmentedRequest = structuredClone(input);
     const result = calculatePouchCost(augmentedRequest as never);
     const originalResult = input.selectedCandidateId
       ? calculatePouchCost({ ...augmentedRequest, selectedCandidateId: "" } as never)
       : result;
+    approveDigitalPrices(result);
+    if (originalResult !== result) approveDigitalPrices(originalResult);
     // Selecting D from a gravure-basis comparison replays durable-master
     // candidate data, but the selected result itself is legacy digital. It has
     // no gravure snapshot to sign and must not fail the snapshot audit below.

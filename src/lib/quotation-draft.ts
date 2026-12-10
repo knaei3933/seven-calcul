@@ -1,5 +1,5 @@
 import { D } from "./decimal";
-import { CONNECTED_FILLING_SURCHARGE } from "./constants";
+import { CONNECTED_FILLING_SURCHARGE, defaultParameters, standardSizeMasterForSpec } from "./constants";
 import type { CalculationInput, CostResult } from "./calculation";
 import type { CostParameters } from "./types";
 import type { GravureRollParameters } from "./gravure-roll";
@@ -7,6 +7,7 @@ import { activeMaterialWidthMm, buildPurchaseOrderSnapshot, type PurchaseContext
 import { buildCalculationChecklistSnapshot, type CalculationChecklistSnapshot } from "./calculation-checklist";
 import type { SascheCandidate } from "./sasche-gravure";
 import type { ReturnedPublicProjection } from "./gravure-price-store";
+import { deriveCustomSizeMaster } from "./size-calculations";
 
 export const QUOTATION_DRAFT_KEY = "pouch-quotation-draft-v1";
 
@@ -43,6 +44,7 @@ export interface QuotationDraft {
   /** 시뮬레이터에 입력한 원시 SKU 제품명(자동 채움 전). 발행 필수 검증에 사용. */
   skuNamesRaw?: string[];
   calculationRequest?: CalculationInput;
+  digitalFilmPriceApproval?: string;
   customerName?: string;
   customerCode?: string;
   customerContact?: string;
@@ -76,10 +78,9 @@ function withCalculatedFilmPrices(
   result: CostResult,
   request: CalculationInput | undefined,
 ): CalculationInput | undefined {
-  if (!request || result.printingMethod !== "digital" || request.parameters?.filmUnitPrices) return request;
+  if (!request || result.printingMethod !== "digital") return request;
 
-  // Calculations without a price override use the server's active film master.
-  // Issuance needs those same prices even if the master has changed since then.
+  // 保存する計算根拠には、サーバーが試算で実際に使った単価を残す。
   try {
     const { parameters } = JSON.parse(result.audit.governedInputJson) as Pick<CalculationInput, "parameters">;
     if (parameters?.filmUnitPrices) {
@@ -160,6 +161,7 @@ export function buildQuotationDraft(
     : D(result.costPerPieceComponents.variableProcessing).plus(result.costPerPieceComponents.fixedLot);
   const productSummary = context.skuNames.filter(Boolean).join(" / ") || "パウチ製品";
   const activeWidthMm = activeMaterialWidthMm(result);
+  const calculationRequest = withCalculatedFilmPrices(result, context.calculationRequest);
 
   return {
     productSummary,
@@ -216,7 +218,8 @@ export function buildQuotationDraft(
     calculationFilmTotal: result.film.filmTotal,
     // 자동 채움(充填物N) 전의 원시 제품명. 발행 필수 검증에 사용.
     skuNamesRaw: (context.skus ?? []).map((sku) => sku.name?.trim() ?? ""),
-    calculationRequest: withCalculatedFilmPrices(result, context.calculationRequest),
+    calculationRequest,
+    digitalFilmPriceApproval: result.audit.digitalFilmPriceApproval,
     printingMethod: context.printingMethod,
     customerName: context.customerName,
     customerContact: context.customerContact,
@@ -248,7 +251,9 @@ export function buildQuotationDraft(
       resultHash: context.resultHash,
       widthMm: context.widthMm,
       lengthMm: context.lengthMm,
-      parameters: context.parameters,
+      parameters: result.printingMethod === "digital" && calculationRequest?.parameters?.filmUnitPrices
+        ? { ...defaultParameters, ...context.parameters, filmUnitPrices: calculationRequest.parameters.filmUnitPrices }
+        : context.parameters,
       filmComposition: context.filmComposition,
       webWidthMm: context.webWidthMm,
       lanes: context.lanes,
@@ -264,6 +269,49 @@ export function buildQuotationDraft(
       gravureParameters: context.gravureParameters,
     }),
   };
+}
+
+export function buildRecalculatedDigitalDraft(
+  result: CostResult,
+  request: CalculationInput,
+  document: Pick<QuotationDraft, "customerName" | "customerCode" | "customerPostalCode" | "customerAddress"
+    | "customerContact" | "customerTelephone" | "customerFax" | "customerEmail" | "targetMargin" | "selectedCandidateShortage">
+    & { quotationNumber: string; filmComposition: string; skuNames: string[] },
+): QuotationDraft {
+  const { spec } = request;
+  const standard = standardSizeMasterForSpec(spec);
+  const size = spec.isCustom
+    ? deriveCustomSizeMaster(standard, String(spec.customWidthMm ?? standard.widthMm), String(spec.customLengthMm ?? standard.lengthMm))
+    : standard;
+  const parameters = { ...defaultParameters, ...request.parameters };
+  const hash = result.audit.resultJsonSha256;
+  return buildQuotationDraft(result, {
+    ...document,
+    sourceHash: hash,
+    resultHash: hash,
+    printingMethod: "digital",
+    widthMm: size.widthMm,
+    lengthMm: size.lengthMm,
+    connected: String(result.connectedChambers),
+    webWidthMm: size.webWidthMm,
+    lanes: size.lanes,
+    pitchMm: D(size.lengthMm).plus(size.pitchAddMm).toString(),
+    pitchAddMm: size.pitchAddMm,
+    prodMultiplier: size.prodMultiplier,
+    colorCount: spec.colorCount,
+    lossRate: parameters.lossRate,
+    bulkUnitPrice: String(spec.bulkUnitPrice),
+    parameters,
+    setupCost: result.setupCostUnit,
+    setupQuantity: result.setupQuantity,
+    gravureParameters: request.gravureParameters,
+    calculationRequest: request,
+    skus: result.film.skuCosts.map((sku, index) => ({
+      ...sku,
+      name: document.skuNames[index] ?? sku.name,
+      fillMl: sku.fillMlPerChamber,
+    })),
+  });
 }
 
 export function parseQuotationDraft(value: unknown): QuotationDraft | null {
