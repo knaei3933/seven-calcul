@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Blob as NodeBlob } from "node:buffer";
 import QuotePage from "@/app/quote/quote-client";
-import { calculatePouchCost } from "@/lib/calculation";
+import { calculatePouchCost, type CalculationInput } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
 import { buildQuotationPdfFileName } from "@/lib/film-quotation";
 import { buildQuotationDraft, QUOTATION_DRAFT_KEY } from "@/lib/quotation-draft";
@@ -220,6 +220,53 @@ describe("quotation issuance canonical PDF", () => {
     sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "margin-not-recalculated");
     render(<QuotePage />);
     await waitFor(() => expect(screen.getByTestId("stale-quote-warning")).toHaveTextContent("選択したプランを再計算"));
+  });
+
+  it("preserves simulator provenance when an archived digital quote is restored and the page reloads", async () => {
+    const calculationRequest: CalculationInput = {
+      spec: {
+        sizeKey: "tube-50x90", fillMlPerChamber: "3", connectedChambers: 2,
+        fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
+        bulkUnitPrice: "0", skuCount: 1,
+      },
+      quantity: "50000",
+      printingMethod: "digital",
+      recommendationMode: true,
+      selectedCandidateId: "",
+      selectedCandidateTargetMargins: ["0.35"],
+      targetMargins: ["0.35"],
+    };
+    const result = calculatePouchCost(calculationRequest);
+    const resultHash = result.audit.resultJsonSha256;
+    const draft = buildQuotationDraft(result, {
+      quotationNumber: "", sourceHash: resultHash, resultHash, widthMm: "50", lengthMm: "90",
+      connected: "2", skuNames: ["製品A"], targetMargin: "0.35", printingMethod: "digital",
+      filmComposition: "PET12+AL7+PET12+LLDPE50", webWidthMm: 476, lanes: 4, pitchMm: "98",
+      pitchAddMm: "8", prodMultiplier: 1, colorCount: 4, calculationRequest,
+      lossRate: defaultParameters.lossRate, bulkUnitPrice: "0",
+    });
+    sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify({
+      ...draft, skuNames: ["製品A"], revisionOf: "S7-ORIGINAL",
+    }));
+    render(<QuotePage />);
+    cleanup();
+
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String((init?.body as FormData).get("payload"))) as QuotationRecordInput;
+      return jsonResponse({ record: { id: 123, quotationNumber: payload.quotationNumber }, created: true }, 201);
+    });
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
+    await issueQuotation(userEvent.setup());
+    const formData = fetchMock.mock.calls[0][1]?.body as FormData;
+    expect(JSON.parse(String(formData.get("payload")))).toMatchObject({
+      revisionOf: "S7-ORIGINAL",
+      resultHash,
+      targetMargin: "0.35",
+      payload: {
+        calculationRequest,
+        calculationChecklistSnapshot: JSON.parse(JSON.stringify(draft.calculationChecklistSnapshot)),
+      },
+    });
   });
 
   it("sends and reports success only from one atomic multipart issuance request", async () => {

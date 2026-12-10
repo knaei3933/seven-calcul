@@ -1,8 +1,9 @@
+import { runInNewContext } from "node:vm";
 import { cleanup, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuotePage from "@/app/quote/quote-client";
-import { measureQuoteOverflow } from "@/lib/quote-overflow";
+import { measureQuoteOverflow, measureQuoteOverflowInPage } from "@/lib/quote-overflow";
 
 const issuancePdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
 
@@ -132,6 +133,11 @@ describe("quote overflow measurement", () => {
     const result = measureQuoteOverflow(1123, 794);
     expect(result.bottomOverflow).toBe(true);
     expect(result.ratio).toBeGreaterThan(1);
+    const measureInRenderer = runInNewContext(
+      `(${measureQuoteOverflowInPage.toString()})`,
+      { document },
+    ) as typeof measureQuoteOverflowInPage;
+    expect(measureInRenderer({ budgetHeightPx: 1123, budgetWidthPx: 794 })).toEqual(result);
   });
 
   it("detects a price value outside its card and overlap with the item table", () => {

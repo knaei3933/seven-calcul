@@ -72,6 +72,25 @@ export interface QuotationDraft {
   };
 }
 
+function withCalculatedFilmPrices(
+  result: CostResult,
+  request: CalculationInput | undefined,
+): CalculationInput | undefined {
+  if (!request || result.printingMethod !== "digital" || request.parameters?.filmUnitPrices) return request;
+
+  // Calculations without a price override use the server's active film master.
+  // Issuance needs those same prices even if the master has changed since then.
+  try {
+    const { parameters } = JSON.parse(result.audit.governedInputJson) as Pick<CalculationInput, "parameters">;
+    if (parameters?.filmUnitPrices) {
+      return { ...request, parameters: { ...request.parameters, filmUnitPrices: parameters.filmUnitPrices } };
+    }
+  } catch {
+    // Older results may lack the audited input.
+  }
+  return request;
+}
+
 export function buildQuotationDraft(
   result: CostResult,
   context: {
@@ -197,7 +216,7 @@ export function buildQuotationDraft(
     calculationFilmTotal: result.film.filmTotal,
     // 자동 채움(充填物N) 전의 원시 제품명. 발행 필수 검증에 사용.
     skuNamesRaw: (context.skus ?? []).map((sku) => sku.name?.trim() ?? ""),
-    calculationRequest: context.calculationRequest,
+    calculationRequest: withCalculatedFilmPrices(result, context.calculationRequest),
     printingMethod: context.printingMethod,
     customerName: context.customerName,
     customerContact: context.customerContact,

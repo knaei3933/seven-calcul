@@ -1007,12 +1007,11 @@ export default function PrintableQuotationPage({
           restoredForm.pricingSnapshotJson = JSON.stringify({ ...reference, publicProjection: { ...publicProjection, publicProjectionHash } });
         }
         setForm(restoredForm);
-        let rawChecklistSnapshot: unknown = null;
+        const restoredChecklistSnapshot = restored.calculationChecklistSnapshot ?? null;
+        setCalculationChecklistSnapshot(restoredChecklistSnapshot);
         let parsedPurchaseOrder: PurchaseOrderSnapshot | null = null;
         try {
           const rawPurchaseOrder = restored.purchaseOrderJson ?? (restored.purchaseOrder ? JSON.stringify(restored.purchaseOrder) : "");
-          const rawChecklistSnapshot = restored.calculationChecklistSnapshot;
-          setCalculationChecklistSnapshot(rawChecklistSnapshot ? rawChecklistSnapshot as CalculationChecklistSnapshot : null);
           parsedPurchaseOrder = rawPurchaseOrder ? JSON.parse(rawPurchaseOrder) as PurchaseOrderSnapshot : null;
           setPurchaseOrder(parsedPurchaseOrder);
         } catch { setPurchaseOrder(null); }
@@ -1021,7 +1020,7 @@ export default function PrintableQuotationPage({
         sessionStorage.setItem(ACTIVE_REVISION_KEY, JSON.stringify({
           form: restoredForm,
           purchaseOrder: parsedPurchaseOrder,
-          calculationChecklistSnapshot: rawChecklistSnapshot,
+          calculationChecklistSnapshot: restoredChecklistSnapshot,
           sourceVersion: typeof restored.resultHash === "string" ? restored.resultHash : "",
           selectedCandidateShortage: restored.selectedCandidateShortage === true,
           checklistUrl,
