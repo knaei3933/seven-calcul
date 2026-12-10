@@ -37,6 +37,18 @@ const baseRecord = {
 } as unknown as QuotationRecord;
 
 describe("quotation history analysis", () => {
+  it("uses the issued quantity when an older manual payload contains a stale quantity", () => {
+    const record = {
+      ...baseRecord, calculationVersion: "manual-entry", resultHash: "", quantity: "50000",
+      pricePerPiece: "10", subtotal: "500000", tax: "50000", grandTotal: "550000",
+      payload: { quantity: "10000" },
+    };
+    expect(quotationRevisionPayload(record).quantity).toBe("50000");
+    const analysis = analyzeQuotation(record);
+    expect(analysis.quantity.toString()).toBe("50000");
+    expect(analysis.sellingUnit.times(analysis.quantity).toString()).toBe("500000");
+  });
+
   it("uses the connected-surcharge pricing basis for the target filling unit when stored", () => {
     const analysis = analyzeQuotation({
       ...baseRecord,

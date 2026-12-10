@@ -23,8 +23,8 @@ import {
   hasDigitalFilmPriceApproval,
   verifyDigitalSalePriceApproval,
 } from "@/lib/digital-film-authority";
-import { digitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay } from "@/lib/digital-quotation-sale";
-import { readIssuableDigitalQuotationSale } from "@/lib/digital-quotation-sale-authority";
+import { digitalSalesDisplay, issuedDigitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay } from "@/lib/digital-quotation-sale";
+import { getReusableDigitalQuotationSale, readIssuableDigitalQuotationSale } from "@/lib/digital-quotation-sale-authority";
 import { getIssuedGravureQuotation } from "@/lib/gravure-quotation-revision";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
@@ -347,16 +347,16 @@ async function verifyDigitalIssuance(
   }
   const quotation = calculateAutomaticQuotation(result, input.targetMargin, input.taxRatePercent);
   if (!quotation) return invalidCalculationProvenance();
-  input.quantity = result.quantity;
-  input.filmOrderLengthM = result.film.orderLengthM;
   const lines = digitalSalesDisplay({ ...quotation.display, setupQuantity: quotation.setupQuantity.toString() });
   const mismatched = mismatchedDigitalSalesFields(input, lines, quotation.display);
   if (mismatched.length > 0) {
     const sale = await readIssuableDigitalQuotationSale(
-      { ...input, bulkUsageMl: result.bulkUsageMl }, input.resultHash, revisionOf, user,
+      { ...input, quantity: result.quantity, filmOrderLengthM: result.film.orderLengthM, bulkUsageMl: result.bulkUsageMl },
+      input.resultHash, revisionOf, user,
     );
     const approval = sale && verifyDigitalSalePriceApproval(approvals.sale, user, input.resultHash, sale);
-    if (!approval) {
+    const original = approval ? null : await getReusableDigitalQuotationSale(input, revisionOf, user);
+    if (!approval && !original) {
       return NextResponse.json({
         error: sale ? "digital_sale_price_approval_required" : "digital_sales_amount_mismatch",
         message: sale
@@ -365,19 +365,27 @@ async function verifyDigitalIssuance(
         fields: mismatched,
       }, { status: 409 });
     }
+    if (original) {
+      const { pricePerPiece, subtotal, tax, grandTotal } = original;
+      Object.assign(input, { pricePerPiece, subtotal, tax, grandTotal });
+      Object.assign(input.payload, issuedDigitalSalesDisplay(original), { revisionOf: original.quotationNumber });
+    }
     input.payload.digitalSalePricing = {
       pricePerPiece: input.pricePerPiece,
       subtotal: input.subtotal,
       tax: input.tax,
       grandTotal: input.grandTotal,
-      approvedBy: user.id,
-      ...approval,
+      ...(original
+        ? { source: "issued_quote", quotationNumber: original.quotationNumber, validUntil: original.validUntil.slice(0, 10) }
+        : { approvedBy: user.id, ...approval }),
     };
   } else {
     const { pricePerPiece, subtotal, tax, grandTotal } = quotation.display;
     Object.assign(input, { pricePerPiece, subtotal, tax, grandTotal });
     Object.assign(input.payload, lines);
   }
+  input.quantity = result.quantity;
+  input.filmOrderLengthM = result.film.orderLengthM;
   input.filmMeterPrice = result.film.unitPrice;
   input.filmCostPerPiece = result.costPerPieceComponents.film;
   input.payload = {
@@ -726,6 +734,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       const rejected = await verifyDigitalIssuance(input, user, digitalApprovals);
       if (rejected) return rejected;
     }
+    input.payload.quantity = input.quantity;
     // 発行には顧客の必須情報（会社名・郵便番号・電話番号・住所・メール）が必要。
     const payload = input.payload as Record<string, unknown>;
     const customerEmail = typeof payload.customerEmail === "string" ? payload.customerEmail.trim() : "";

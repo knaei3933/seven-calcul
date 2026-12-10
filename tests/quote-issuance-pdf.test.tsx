@@ -173,12 +173,22 @@ describe("quotation issuance canonical PDF", () => {
     await screen.findByTestId("issue-success");
   });
 
-  it("preserves the issued sales lines when the same gross amount is retyped after restore", async () => {
+  it.each([
+    { name: "same gross", field: "合計", entry: "660001", legacy: false },
+    { name: "same subtotal", field: "小計", entry: "600001", legacy: false },
+    { name: "same legacy subtotal", field: "小計", entry: "600000", legacy: true },
+    { name: "same legacy adjustment at display precision", field: "端数調整", entry: null, legacy: true },
+    { name: "same legacy processing amount at display precision", field: "充填・加工金額", entry: null, legacy: true },
+    { name: "same legacy film meter price", field: "フィルム販売m単価", entry: null, legacy: true },
+    { name: "same legacy quantity without separators", field: "充填・加工数量", entry: "50000", legacy: true },
+    { name: "same legacy film length", field: "フィルム発注長さ", entry: null, legacy: true },
+    { name: "different gross with the same legacy subtotal", field: "合計", entry: "660000", legacy: true, changesTax: true },
+  ])("preserves the sales lines after entering $name on restore", async ({ field, entry, legacy, changesTax }) => {
     sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
     const issued: QuotationRecordInput[] = [];
     const fetchMock = jsonResponseForPreviewOr(async (url, init) => {
       if (String(url) === "/api/quotations/sale-price-approval") {
-        const sale = readDigitalQuotationSale(JSON.parse(String(init?.body)));
+        const sale = readDigitalQuotationSale(JSON.parse(String(init?.body)), legacy ? archived : undefined);
         return sale ? jsonResponse({ approval: "test-approval" }) : jsonResponse({ error: "invalid_sale_price_approval" }, 400);
       }
       if (String(url) !== "/api/quotations") throw new Error(`unexpected fetch: ${String(url)}`);
@@ -188,35 +198,43 @@ describe("quotation issuance canonical PDF", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
-    const enterTotal = () => {
-      const field = screen.getByRole("textbox", { name: "合計" });
-      field.textContent = "660001";
-      fireEvent.blur(field);
+    const edit = (name: string, value: string | null) => {
+      const textbox = screen.getByRole("textbox", { name });
+      const displayed = textbox.textContent!.replace(/[^\d.\-]/g, "");
+      textbox.textContent = value ?? (textbox.textContent === displayed ? `0${displayed}` : displayed);
+      fireEvent.blur(textbox);
     };
 
+    let archived: (typeof issued)[number] | undefined;
     render(<QuotePage salePriceApprovalAccess />);
     await fillRequiredIssueFields(user);
-    enterTotal();
+    edit(legacy ? "小計" : "合計", legacy ? "600000" : "660001");
     await user.click(screen.getByTestId("save-history"));
     await screen.findByTestId("issue-success");
-    const [original] = issued;
-    expect(original.grandTotal).toBe("660001");
+    const [current] = issued;
+    expect(current.subtotal).toBe(legacy ? "600000" : "600001");
+    const original = legacy ? {
+      ...current, tax: "60001", grandTotal: "660001",
+      payload: { ...current.payload, taxDisplay: "60001", grandTotalDisplay: "660001" },
+    } : current;
+    archived = original;
 
     cleanup();
     sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify({
       ...original.payload, quotationNumber: "", revisionOf: original.quotationNumber,
     }));
-    render(<QuotePage salePriceApprovalAccess initialQuotationNumber="S7-SAME-GROSS" />);
+    render(<QuotePage salePriceApprovalAccess initialQuotationNumber="S7-SAME-AMOUNT" />);
     await waitFor(() => expect(screen.getByTestId("save-history")).toBeEnabled());
-    enterTotal();
+    edit(field, entry);
+    expect(screen.getByRole("textbox", { name: "合計" })).toHaveTextContent(formatCurrency(changesTax ? "660000" : original.grandTotal, 0));
     await user.click(screen.getByTestId("save-history"));
     await screen.findByTestId("issue-success");
 
     const fields = [...GRAVURE_SALES_LINE_FIELDS.map(([field]) => field), "adjustmentDisplay"];
     expect(issued[1]).toMatchObject({
       subtotal: original.subtotal,
-      tax: original.tax,
-      grandTotal: original.grandTotal,
+      tax: changesTax ? "60000" : original.tax,
+      grandTotal: changesTax ? "660000" : original.grandTotal,
       pricePerPiece: original.pricePerPiece,
       payload: Object.fromEntries(fields.map((field) => [field, original.payload[field]])),
     });

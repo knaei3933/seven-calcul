@@ -1,9 +1,10 @@
 import { type Decimal, parseDecimal, roundUp1 } from "./decimal";
 import { GRAVURE_SALES_LINE_FIELDS, quotationLineTotal, quotationSalesTax, roundQuotationFilmAmount } from "./quotation-pricing";
-import type { QuotationRecord } from "./quotation-shared";
+import type { QuotationRecordInput } from "./quotation-shared";
 
 const salesTotals = ["pricePerPiece", "subtotal", "tax", "grandTotal"] as const;
 const saleBasis = ["quantity", "filmOrderLengthM", "bulkUsageMl", "targetMargin", "taxRatePercent", ...salesTotals] as const;
+const storedSaleFields = saleBasis.filter((field) => field !== "bulkUsageMl");
 const displayFields = [
   ...GRAVURE_SALES_LINE_FIELDS,
   ["setupQuantity", "setupQuantity"],
@@ -19,6 +20,7 @@ const displayFields = [
 type DisplayField = (typeof displayFields)[number][0];
 type DisplayKey = (typeof displayFields)[number][1];
 type SaleValue = (typeof saleBasis)[number] | DisplayField;
+type StoredDigitalSale = Pick<QuotationRecordInput, (typeof storedSaleFields)[number] | "quotationNumber" | "payload">;
 
 export function digitalSalesDisplay(display: Record<DisplayKey, string>): Record<DisplayField, string> {
   return Object.fromEntries(displayFields.map(([field, key]) => [field, display[key]])) as Record<DisplayField, string>;
@@ -40,6 +42,28 @@ export function mismatchedDigitalSalesDisplay(
   });
 }
 
+function saleValue(field: SaleValue, value: unknown): Decimal | null {
+  return parseSalesDisplay(field === "adjustmentDisplay" && value === "-" ? "0" : value);
+}
+
+export function matchesIssuedDigitalQuotationSale(
+  basis: Pick<StoredDigitalSale, "payload"> & Partial<Record<(typeof storedSaleFields)[number], unknown>>,
+  original: StoredDigitalSale,
+): boolean {
+  const equals = (field: SaleValue, submitted: unknown, stored: unknown) => {
+    const value = saleValue(field, stored);
+    return value !== null && (field === "adjustmentDisplay" || value.gte(0))
+      && saleValue(field, submitted)?.eq(value);
+  };
+  return storedSaleFields.every((field) => equals(field, basis[field], original[field]))
+    && displayFields.every(([field]) => equals(field, basis.payload[field], original.payload[field]))
+    && salesTotals.every((field) => equals(field, original.payload[`${field}Display`], original[field]));
+}
+
+export function issuedDigitalSalesDisplay(original: StoredDigitalSale) {
+  return Object.fromEntries(displayFields.map(([field]) => [field, original.payload[field]]));
+}
+
 export type DigitalQuotationSale = {
   quotationNumber: string;
   validUntil: string;
@@ -50,7 +74,7 @@ export type DigitalQuotationSale = {
 /** Both sale approval and issuance use the same displayed lines and arithmetic. */
 export function readDigitalQuotationSale(
   raw: unknown,
-  issuedQuote?: Pick<QuotationRecord, "quotationNumber" | "subtotal" | "tax" | "grandTotal" | "taxRatePercent">,
+  issuedQuote?: StoredDigitalSale,
 ): DigitalQuotationSale | null {
   if (raw === null || typeof raw !== "object") return null;
   const basis = raw as Record<string, unknown>;
@@ -63,14 +87,16 @@ export function readDigitalQuotationSale(
     ...saleBasis.map((field) => [field, basis[field]] as const),
     ...displayFields.map(([field]) => [field, payload[field]] as const),
   ];
-  const parsed = entries.map(([field, rawValue]) => {
-    const value = parseSalesDisplay(field === "adjustmentDisplay" && rawValue === "-" ? "0" : rawValue);
-    return [field, value] as const;
-  });
+  const parsed = entries.map(([field, rawValue]) => [field, saleValue(field, rawValue)] as const);
   if (parsed.some(([field, value]) => !value || (field !== "adjustmentDisplay" && value.lt(0)))) return null;
   const sale = Object.fromEntries(parsed) as Record<SaleValue, Decimal>;
   if (!sale.quantity.gt(0) || !sale.customQuantity.gt(0) || !sale.targetMargin.gt(0) || !sale.targetMargin.lt(1)
     || salesTotals.some((field) => !sale[field].eq(sale[`${field}Display`]))) return null;
+
+  const values = Object.fromEntries(parsed.map(([field, value]) => [field, value!.toString()])) as Record<SaleValue, string>;
+  if (issuedQuote && matchesIssuedDigitalQuotationSale({ ...basis, payload }, issuedQuote)) {
+    return { quotationNumber, validUntil, revisionOf: issuedQuote.quotationNumber, values };
+  }
 
   const lineTotal = quotationLineTotal({
     fillingAmount: sale.fillingAmountDisplay,
@@ -109,6 +135,6 @@ export function readDigitalQuotationSale(
     quotationNumber,
     validUntil,
     ...(revisionOf ? { revisionOf } : {}),
-    values: Object.fromEntries(parsed.map(([field, value]) => [field, value!.toString()])) as Record<SaleValue, string>,
+    values,
   };
 }

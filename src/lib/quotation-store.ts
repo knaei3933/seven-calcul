@@ -63,7 +63,7 @@ interface DatabaseRow {
   calculation_version: string;
   result_hash: string;
   payload_json: string;
-  pdf_data: Uint8Array | null;
+  has_pdf?: boolean | number;
   created_at: string;
   updated_at: string;
   created_by: number | null;
@@ -190,6 +190,7 @@ async function getDatabase(): Promise<SqlClient> {
     await migrateOwnershipColumns(db, administratorId);
     await migratePdfColumns(db);
     await migrateApprovalColumns(db);
+    await createGravureQuotationValidityTable(db);
     await backfillPdfDigests(db);
     // 社名表記を「金井貿易株式会社」へ統一する（旧default・既存DB値を含む）。
     await db.exec(CHECKLIST_COMPANY_NAME_NORMALIZATION);
@@ -734,6 +735,80 @@ export async function getNextQuotationNumber(
   return `${prefix}${String(suffix).padStart(3, "0")}`;
 }
 
+async function createGravureQuotationValidityTable(db: SqlClient): Promise<void> {
+  await db.transaction(async (tx) => {
+    if (tx.dialect === "postgres") {
+      await tx.run("SELECT pg_advisory_xact_lock(hashtext('gravure-quotation-validity-schema'))");
+    }
+    await tx.exec(`
+      CREATE TABLE IF NOT EXISTS gravure_quotation_validity (
+        snapshot_id TEXT NOT NULL,
+        result_hash TEXT NOT NULL,
+        first_valid_until TEXT NOT NULL,
+        PRIMARY KEY (snapshot_id, result_hash)
+      )
+    `);
+  });
+}
+
+function gravureQuotationSnapshotId(record: QuotationRecord): string | undefined {
+  const reference = record.payload.pricingSnapshot as { id?: unknown } | undefined | null;
+  return typeof reference?.id === "string" && reference.id && record.resultHash ? reference.id : undefined;
+}
+
+async function preserveGravureQuotationValidity(
+  tx: SqlClient,
+  snapshotId: string,
+  resultHash: string,
+  issuanceValidity?: string,
+): Promise<void> {
+  if (tx.dialect === "postgres") {
+    await tx.run("SELECT pg_advisory_xact_lock(hashtext('gravure-quotation-snapshot'), hashtext(?))", [snapshotId]);
+  }
+  const key = [snapshotId, resultHash];
+  const saved = await tx.get<{ first_valid_until: string }>(`
+    SELECT first_valid_until FROM gravure_quotation_validity WHERE snapshot_id = ? AND result_hash = ?
+  `, key);
+  let originalValidity = saved?.first_valid_until;
+  if (!saved) {
+    const storedSnapshotId = tx.dialect === "postgres"
+      ? "payload_json::jsonb #>> '{pricingSnapshot,id}'"
+      : "json_extract(payload_json, '$.pricingSnapshot.id')";
+    // 既存の発行分は最初の発行日時から求め、発行時または削除時に引き継ぐ。
+    const original = await tx.get<{ valid_until: string }>(`
+      SELECT valid_until FROM quotations
+      WHERE (${storedSnapshotId}) = ? AND result_hash = ? AND pdf_data IS NOT NULL
+      ORDER BY COALESCE(pdf_uploaded_at, created_at), id LIMIT 1
+    `, key);
+    originalValidity = original?.valid_until.slice(0, 10);
+  }
+  if (originalValidity !== undefined && issuanceValidity !== undefined
+    && (!/^\d{4}-\d{2}-\d{2}$/.test(originalValidity) || isQuotationValidityExpired(originalValidity)
+      || issuanceValidity > originalValidity)) {
+    throw new QuotationHistoricalPriceValidityError();
+  }
+  const firstValidity = originalValidity ?? issuanceValidity;
+  if (!saved && firstValidity !== undefined) {
+    await tx.run(`
+      INSERT INTO gravure_quotation_validity (snapshot_id, result_hash, first_valid_until)
+      VALUES (?, ?, ?) ON CONFLICT(snapshot_id, result_hash) DO NOTHING
+    `, [...key, firstValidity]);
+  }
+}
+
+async function lockQuotationNumber(tx: SqlClient, number: string): Promise<void> {
+  if (tx.dialect === "postgres") await tx.run("SELECT pg_advisory_xact_lock(hashtext(?))", [number]);
+}
+
+async function selectLockedQuotationById(tx: SqlClient, id: number): Promise<DatabaseRow | undefined> {
+  if (tx.dialect === "postgres") {
+    const row = await tx.get<{ quotation_number: string }>("SELECT quotation_number FROM quotations WHERE id = ?", [id]);
+    if (!row) return undefined;
+    await lockQuotationNumber(tx, row.quotation_number);
+  }
+  return selectRecordById(tx, id);
+}
+
 export async function saveIssuedQuotation(
   value: QuotationRecordInput,
   actorId: number,
@@ -747,18 +822,12 @@ export async function saveIssuedQuotation(
   const db = await getDatabase();
   const pdfSha256 = sha256Pdf(pdfData);
   return db.transaction(async (tx) => {
-    if (tx.dialect === "postgres") {
-      await tx.run("SELECT pg_advisory_xact_lock(hashtext(?))", [value.quotationNumber]);
-      if (verifiedGravureSnapshotId) {
-        await tx.run("SELECT pg_advisory_xact_lock(hashtext('gravure-quotation-snapshot'), hashtext(?))", [verifiedGravureSnapshotId]);
-      }
-    }
+    await lockQuotationNumber(tx, value.quotationNumber);
     const existingRow = await selectRecordByNumber(tx, value.quotationNumber);
     const existing = existingRow
       ? {
         id: Number(existingRow.id),
-        created_by: Number(existingRow.created_by),
-        has_pdf: existingRow.pdf_data != null,
+        has_pdf: Boolean(existingRow.has_pdf),
       }
       : undefined;
     const created = !existing;
@@ -796,20 +865,7 @@ export async function saveIssuedQuotation(
       throw new QuotationCanonicalPdfExistsError();
     }
     if (verifiedGravureSnapshotId) {
-      const snapshotId = tx.dialect === "postgres"
-        ? "payload_json::jsonb #>> '{pricingSnapshot,id}'"
-        : "json_extract(payload_json, '$.pricingSnapshot.id')";
-      // The first canonical issuance fixes the validity cap even if the draft has no revision number.
-      const original = await tx.get<{ valid_until: string }>(`
-        SELECT valid_until FROM quotations
-        WHERE result_hash = ? AND (${snapshotId}) = ? AND pdf_data IS NOT NULL
-        ORDER BY COALESCE(pdf_uploaded_at, created_at), id LIMIT 1
-      `, [value.resultHash, verifiedGravureSnapshotId]);
-      if (original) {
-        const originalValidity = original.valid_until.slice(0, 10);
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(originalValidity) || isQuotationValidityExpired(originalValidity)
-          || value.validUntil.slice(0, 10) > originalValidity) throw new QuotationHistoricalPriceValidityError();
-      }
+      await preserveGravureQuotationValidity(tx, verifiedGravureSnapshotId, value.resultHash, value.validUntil);
     }
 
     let recordId: number;
@@ -1233,7 +1289,8 @@ export async function approveQuotationByCustomerToken(
 
 async function selectRecordById(db: SqlClient, id: number): Promise<DatabaseRow | undefined> {
   return db.get<DatabaseRow>(`
-    SELECT ${QUOTATION_RECORD_COLUMNS}, creator.name AS creator_name, creator.email AS creator_email,
+    SELECT ${QUOTATION_RECORD_COLUMNS}, quotations.pdf_data IS NOT NULL AS has_pdf,
+           creator.name AS creator_name, creator.email AS creator_email,
            updater.name AS updater_name, updater.email AS updater_email,
            internal_approver.name AS internal_approver_name, internal_approver.email AS internal_approver_email,
            customer_approver.name AS customer_approver_name, customer_approver.email AS customer_approver_email
@@ -1249,7 +1306,8 @@ async function selectRecordById(db: SqlClient, id: number): Promise<DatabaseRow 
 async function selectRecordByNumber(db: SqlClient, quotationNumber: string): Promise<DatabaseRow | undefined> {
   if (!quotationNumber.trim()) return undefined;
   return db.get<DatabaseRow>(`
-    SELECT ${QUOTATION_RECORD_COLUMNS}, creator.name AS creator_name, creator.email AS creator_email,
+    SELECT ${QUOTATION_RECORD_COLUMNS}, quotations.pdf_data IS NOT NULL AS has_pdf,
+           creator.name AS creator_name, creator.email AS creator_email,
            updater.name AS updater_name, updater.email AS updater_email,
            internal_approver.name AS internal_approver_name, internal_approver.email AS internal_approver_email,
            customer_approver.name AS customer_approver_name, customer_approver.email AS customer_approver_email
@@ -1263,16 +1321,20 @@ async function selectRecordByNumber(db: SqlClient, quotationNumber: string): Pro
 }
 
 export async function deleteQuotation(id: number, actorId?: number): Promise<boolean> {
-  const db = await getDatabase();
   if (!Number.isInteger(id) || id <= 0) return false;
-  if (actorId !== undefined) {
-    const recordRow = await selectRecordById(db, id);
-    if (recordRow) await assertQuotationMutation(db, mapRow(recordRow), actorId, "generic");
-  }
-  // 견적 삭제 시 체크리스트 행이 외래키 제약으로 남아 있으면 삭제가 실패한다. 먼저 정리한다.
-  await db.run("DELETE FROM quotation_checklists WHERE quotation_id = ?", [id]);
-  const result = await db.run("DELETE FROM quotations WHERE id = ?", [id]);
-  return Number(result.changes) > 0;
+  const db = await getDatabase();
+  return db.transaction(async (tx) => {
+    const row = await selectLockedQuotationById(tx, id);
+    if (!row) return false;
+    const record = mapRow(row);
+    if (actorId !== undefined) await assertQuotationMutation(tx, record, actorId, "generic");
+    const snapshotId = gravureQuotationSnapshotId(record);
+    if (row.has_pdf && snapshotId) await preserveGravureQuotationValidity(tx, snapshotId, record.resultHash);
+
+    await tx.run("DELETE FROM quotation_checklists WHERE quotation_id = ?", [id]);
+    const result = await tx.run("DELETE FROM quotations WHERE id = ?", [id]);
+    return result.changes > 0;
+  });
 }
 
 interface ChecklistRow {
@@ -1502,16 +1564,23 @@ export async function saveQuotationPdf(
   actorId?: number,
 ): Promise<boolean> {
   if (!Number.isInteger(quotationId) || quotationId <= 0) return false;
-  const current = await getQuotation(quotationId);
-  const db = await getDatabase();
-  if (current && actorId !== undefined) await assertQuotationMutation(db, current, actorId);
   validateCanonicalPdf(pdfData, fileName);
   const pdfSha256 = sha256Pdf(pdfData);
-  const result = await db.run(
-    "UPDATE quotations SET pdf_data = ?, pdf_file_name = ?, pdf_uploaded_at = ?, pdf_sha256 = ? WHERE id = ? AND pdf_data IS NULL",
-    [pdfData, fileName, new Date().toISOString(), pdfSha256, quotationId],
-  );
-  return result.changes > 0;
+  const db = await getDatabase();
+  return db.transaction(async (tx) => {
+    const row = await selectLockedQuotationById(tx, quotationId);
+    if (!row) return false;
+    const record = mapRow(row);
+    if (actorId !== undefined) await assertQuotationMutation(tx, record, actorId);
+    if (row.has_pdf) return false;
+    const snapshotId = gravureQuotationSnapshotId(record);
+    if (snapshotId) await preserveGravureQuotationValidity(tx, snapshotId, record.resultHash, record.validUntil.slice(0, 10));
+    const result = await tx.run(
+      "UPDATE quotations SET pdf_data = ?, pdf_file_name = ?, pdf_uploaded_at = ?, pdf_sha256 = ? WHERE id = ? AND pdf_data IS NULL",
+      [pdfData, fileName, new Date().toISOString(), pdfSha256, quotationId],
+    );
+    return result.changes > 0;
+  });
 }
 
 export async function getQuotationPdf(quotationId: number): Promise<{ data: Buffer; fileName: string } | null> {

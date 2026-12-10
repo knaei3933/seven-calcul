@@ -10,6 +10,8 @@ import { buildQuotationDraft, type QuotationDraft } from "@/lib/quotation-draft"
 import type { CalculationInput, CostResult } from "@/lib/calculation";
 import { D } from "@/lib/decimal";
 import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
+import { quotationRevisionPayload } from "@/lib/quotation-history";
+import type { QuotationRecord } from "@/lib/quotation-shared";
 import type { PouchSpec } from "@/lib/types";
 
 const databaseDirectory = await mkdtemp(join(tmpdir(), "quotation-provenance-test-"));
@@ -23,7 +25,7 @@ const { POST } = await import("@/app/api/quotations/route");
 const { POST: calculatePost } = await import("@/app/api/calculate/route");
 const { POST: saleApprovalPost } = await import("@/app/api/quotations/sale-price-approval/route");
 const { upsertFilmPrice } = await import("@/lib/film-price-store");
-const { saveIssuedQuotation } = await import("@/lib/quotation-store");
+const { getQuotationByNumber, saveIssuedQuotation, saveQuotation } = await import("@/lib/quotation-store");
 const { createSession } = await import("@/lib/auth-store");
 const { createUser } = await import("@/lib/auth-store");
 
@@ -392,6 +394,83 @@ describe("quotation issuance with digital film master prices", () => {
         digitalSalePricing: { approvedBy: manager.admin.id },
       },
     } });
+  });
+
+  it.each(["Seven legacy", "Seven pre-ec0eec3", "Kanei legacy", "Kanei current"] as const)(
+    "reissues the exact %s sale as Seven without a fresh approval",
+    async (source) => {
+      const number = `S7-EXACT-SALE-${source.replace(" ", "-").toUpperCase()}`;
+      const fixture = await saleFixture(number, "600005");
+      const edited = { ...fixture.edited, validUntil: "2099-10-15" };
+      let original: QuotationRecord;
+      if (source === "Kanei current") {
+        const approved = await approveSale({ ...fixture, edited });
+        expect(approved.status).toBe(200);
+        const { approval } = await approved.json();
+        const created = await post({ ...edited, payload: { ...edited.payload, digitalSalePriceApproval: approval } }, manager.token);
+        expect(created.status).toBe(201);
+        original = (await created.json()).record;
+      } else {
+        const creator = source.startsWith("Seven") ? author : manager.admin;
+        // The old gross editor could preserve a different tax and a slightly rounded unit price.
+        const archived = {
+          ...edited, tax: "60000", grandTotal: "660005",
+          payload: { ...edited.payload, taxDisplay: "60000", grandTotalDisplay: "660005", fillingUnitDisplay: "6.9057" },
+        };
+        if (source === "Seven pre-ec0eec3") {
+          const request = archived.payload.calculationRequest!;
+          const { filmUnitPrices: _missing, ...parameters } = request.parameters!;
+          archived.payload.calculationRequest = { ...request, parameters };
+        }
+        original = (await saveIssuedQuotation(archived, creator.id, creator.role, Buffer.from("%PDF-atomic"), "legacy.pdf", null)).record;
+      }
+      const revision = { ...original, quotationNumber: `${number}-R`, payload: quotationRevisionPayload(original) };
+      const response = await post(revision);
+      const body = await response.json();
+      expect(response.status, body.error).toBe(201);
+      expect(body.record).toMatchObject({
+        pricePerPiece: original.pricePerPiece, subtotal: original.subtotal,
+        tax: original.tax, grandTotal: original.grandTotal, validUntil: original.validUntil,
+        payload: {
+          revisionOf: number,
+          fillingUnitDisplay: original.payload.fillingUnitDisplay,
+          fillingAmountDisplay: original.payload.fillingAmountDisplay,
+          filmAmountDisplay: original.payload.filmAmountDisplay,
+          adjustmentDisplay: original.payload.adjustmentDisplay,
+          digitalSalePricing: { source: "issued_quote", quotationNumber: number },
+        },
+      });
+      expect(body.record.payload.digitalSalePricing).not.toHaveProperty("approvedBy");
+    },
+  );
+
+  it("keeps the original sale exception scoped to issued owner-company records and unchanged amounts and validity", async () => {
+    const fixture = await saleFixture("S7-EXACT-SALE-BOUNDARIES");
+    const source = { ...fixture.edited, validUntil: "2099-10-15" };
+    const original = (await saveIssuedQuotation(source, author.id, author.role, Buffer.from("%PDF-atomic"), "legacy.pdf", null)).record;
+    const draft = await saveQuotation({ ...source, quotationNumber: `${source.quotationNumber}-DRAFT` }, author.id);
+    const { record: expired } = await saveIssuedQuotation({
+      ...source, quotationNumber: `${source.quotationNumber}-EXPIRED`, validUntil: "2000-01-01",
+    }, author.id, author.role, Buffer.from("%PDF-atomic"), "expired.pdf", null);
+    const unrelated = await createUser({ email: "out-of-scope@kanei-trade.co.jp", password: "local-test-password", name: "Outside owner", role: "admin" });
+    const unrelatedSession = await createSession(unrelated.id);
+    const number = `${source.quotationNumber}-R`;
+    const revision = { ...original, quotationNumber: number, payload: quotationRevisionPayload(original) };
+    const changedLine = { ...revision.payload, filmAmountDisplay: "1" };
+    const otherMargin = { ...revision, targetMargin: "0.25", payload: { ...revision.payload, targetMargin: "0.25" } };
+    for (const [request, token] of [
+      [revision, unrelatedSession.token],
+      [{ ...revision, payload: { ...revision.payload, revisionOf: draft.quotationNumber } }, authorSession.token],
+      [{ ...revision, validUntil: expired.validUntil, payload: { ...revision.payload, revisionOf: expired.quotationNumber } }, authorSession.token],
+      [{ ...revision, validUntil: "2099-10-16" }, authorSession.token],
+      [{ ...revision, payload: changedLine }, authorSession.token],
+      [otherMargin, authorSession.token],
+    ] as const) {
+      const response = await post(request, token);
+      expect(response.status).toBe(409);
+      expect(await getQuotationByNumber(number)).toBeNull();
+    }
+    expect((await post({ ...revision, validUntil: "2099-10-14" })).status).toBe(201);
   });
 
   it.each(["quantity", "filmOrderLengthM"] as const)("rejects an approval calculated with a different %s from the stored calculation", async (field) => {
@@ -956,7 +1035,7 @@ describe("quotation calculation provenance", () => {
     await expect(response.json()).resolves.toEqual({ error: "calculation_provenance_invalid" });
   });
 
-  it("keeps manual-entry quotations allowed without calculation artifacts", async () => {
+  it("keeps manual-entry quotations allowed and stores their authoritative quantity with the sales details", async () => {
     const response = await post({
       ...quotationBody("S7-PROVENANCE-MANUAL"),
       calculationVersion: "manual-entry",
@@ -974,5 +1053,11 @@ describe("quotation calculation provenance", () => {
       },
     });
     expect(response.status).toBe(201);
+    const saved = await getQuotationByNumber("S7-PROVENANCE-MANUAL");
+    expect(saved).toMatchObject({
+      quantity: "50000", pricePerPiece: "9.9", subtotal: "495000", tax: "49500", grandTotal: "544500",
+      payload: { quantity: "50000" },
+    });
+    expect(D(saved!.pricePerPiece).times(saved!.quantity).eq(saved!.subtotal)).toBe(true);
   });
 });

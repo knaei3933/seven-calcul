@@ -6,6 +6,7 @@ import {
   getQuotationPdfDownload,
   getQuotationPdfDownloadMeta,
   MAX_QUOTATION_PDF_BYTES,
+  QuotationHistoricalPriceValidityError,
   QuotationPdfIntegrityError,
   saveQuotationPdf,
 } from "@/lib/quotation-store";
@@ -80,6 +81,12 @@ export async function POST(request: Request, context: Context): Promise<NextResp
     }
     return NextResponse.json({ saved: true, size: buffer.length });
   } catch (error) {
+    if (error instanceof QuotationHistoricalPriceValidityError) {
+      return NextResponse.json({
+        error: "historical_price_validity_mismatch",
+        message: "過去価格を引き継ぐ場合は元の有効期限を確認してください。期限を延長するには現行マスターで再計算してください。",
+      }, { status: 409 });
+    }
     console.error("[quotation-pdf] save failed", error);
     return NextResponse.json({ error: "pdf_save_failed" }, { status: 500 });
   }

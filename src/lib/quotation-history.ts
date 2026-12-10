@@ -55,7 +55,6 @@ export function quotationRevisionPayload(record: QuotationRecord, now = new Date
     customerContact: record.customerContact,
     productName: record.productName,
     sizeSummary: record.sizeSummary,
-    quantity: record.quantity,
     fillingCostPerPiece: record.fillingCostPerPiece,
     filmCostPerPiece: record.filmCostPerPiece,
     filmMeterPrice: record.filmMeterPrice,
@@ -70,6 +69,7 @@ export function quotationRevisionPayload(record: QuotationRecord, now = new Date
     taxDisplay: record.tax,
     grandTotalDisplay: record.grandTotal,
     ...record.payload,
+    quantity: record.quantity,
     targetMargin: record.targetMargin,
     revisionOf: record.quotationNumber,
     issueDate,
@@ -82,7 +82,7 @@ export function quotationRevisionPayload(record: QuotationRecord, now = new Date
 
 export function analyzeQuotation(record: QuotationRecord) {
   const payload = record.payload;
-  const quantity = storedNumber(payload.quantity ?? record.quantity);
+  const quantity = storedNumber(record.quantity);
   const fillingCostUnit = storedNumber(payload.fillingCostPerPiece ?? record.fillingCostPerPiece);
   // 충진·가공 원가를「파우치 가공비（変動＋固定）」와「バルク費用」으로 분해한다.
   // 계산 체크리스트 스냅샷에 구성요소가 저장되어 있을 때만 분해하고, 구 레코드는 통합값을 유지한다.

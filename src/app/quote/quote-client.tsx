@@ -561,15 +561,20 @@ function isoDate(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+function parseDisplayedNumber(raw: string) {
+  return parseDecimal(raw.replace(/[,，]/g, "").replace(/[^\d.+-]/g, ""));
+}
+
 type EditableTextProps = {
   value: string;
+  numericValue?: string;
   label: string;
   className?: string;
   multiline?: boolean;
   onCommit: (next: string, node: HTMLElement) => void;
 };
 
-function EditableText({ value, label, className, multiline = false, onCommit }: EditableTextProps) {
+function EditableText({ value, numericValue, label, className, multiline = false, onCommit }: EditableTextProps) {
   const nodeRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -579,7 +584,16 @@ function EditableText({ value, label, className, multiline = false, onCommit }: 
 
   const commit = (node: HTMLElement) => {
     const next = node.textContent ?? "";
-    if (next !== value) onCommit(next, node);
+    if (next === value) return;
+    if (numericValue !== undefined) {
+      const entered = parseDisplayedNumber(next);
+      const stored = parseDecimal(numericValue === "-" ? "0" : numericValue);
+      if (entered && (stored?.eq(entered) || parseDisplayedNumber(value)?.eq(entered))) {
+        node.textContent = value;
+        return;
+      }
+    }
+    onCommit(next, node);
   };
 
   const shared = {
@@ -1915,7 +1929,6 @@ export default function PrintableQuotationPage({
   const candidateQuantityReductionRatio = selectedSascheCandidate
     ? Number(selectedSascheCandidate.quantityReductionRatio)
     : 0;
-  const parseDisplayedNumber = (raw: string) => parseDecimal(raw.replace(/[,，]/g, "").replace(/[^\d.+-]/g, ""));
   const applyPatch = (patch: Partial<QuoteForm>) => setForm((old) => ({ ...old, ...patch }));
 
   const moneyDisplay = (value: string, override?: string, autoDigits = 0) => {
@@ -1926,6 +1939,8 @@ export default function PrintableQuotationPage({
     }
     return formatCurrency(value, autoDigits);
   };
+
+  const adjustmentMoneyDisplay = (value: string) => value === "-" ? value : moneyDisplay(value, form.adjustmentDisplay);
 
   const numberDisplay = (value: string, override?: string) => {
     if (override !== undefined && isFiniteNumber(override)) return override.trim();
@@ -2269,13 +2284,9 @@ export default function PrintableQuotationPage({
     });
   };
 
-  const commitSheetSubtotal = (raw: string, node: HTMLElement) => {
-    const quantity = parseDecimal(form.quantity);
-    const subtotal = parseDisplayedNumber(raw);
-    if (!shownTotals || !quantity || !quantity.gt(0) || subtotal === null || subtotal.lt(0)) {
-      rejectInvalidNumber(node, moneyDisplay(shownTotals?.subtotal ?? "0"));
-      return;
-    }
+  const applyEditedSubtotal = (subtotal: Decimal) => {
+    if (!shownTotals || !totals?.quantity.gt(0)) return;
+    const { quantity } = totals;
     setSaveError("");
     const copperAmount = D(shownTotals.copperAmount);
     const customAmount = D(shownTotals.customAmount);
@@ -2289,7 +2300,7 @@ export default function PrintableQuotationPage({
     const fillingAmount = variableTarget.times(fillingShare);
     const filmAmount = variableTarget.times(filmShare);
     const lineTotal = applyLineTotals(
-      quantity.gt(0) ? fillingAmount.div(quantity) : D(0),
+      fillingAmount.div(quantity),
       filmAmount,
       copperAmount,
       customAmount,
@@ -2307,10 +2318,21 @@ export default function PrintableQuotationPage({
     });
   };
 
+  const commitSheetSubtotal = (raw: string, node: HTMLElement) => {
+    const subtotal = parseDisplayedNumber(raw);
+    const currentDisplay = moneyDisplay(shownTotals?.subtotal ?? "0", form.subtotalDisplay);
+    if (!shownTotals || !totals?.quantity.gt(0) || subtotal === null || subtotal.lt(0)) {
+      rejectInvalidNumber(node, currentDisplay);
+      return;
+    }
+    applyEditedSubtotal(subtotal);
+  };
+
   const commitSheetTax = (raw: string, node: HTMLElement) => {
     const tax = parseDisplayedNumber(raw);
+    const currentDisplay = moneyDisplay(shownTotals?.tax ?? "0", form.taxDisplay);
     if (!shownTotals || tax === null || tax.lt(0)) {
-      rejectInvalidNumber(node, moneyDisplay(shownTotals?.tax ?? "0"));
+      rejectInvalidNumber(node, currentDisplay);
       return;
     }
     const subtotal = D(shownTotals.subtotal);
@@ -2319,14 +2341,9 @@ export default function PrintableQuotationPage({
 
   const commitSheetGrandTotal = (raw: string, node: HTMLElement) => {
     const grandTotal = parseDisplayedNumber(raw);
+    const currentDisplay = moneyDisplay(shownTotals?.grandTotal ?? "0", form.grandTotalDisplay);
     if (!shownTotals || !totals || grandTotal === null || grandTotal.lt(0)) {
-      rejectInvalidNumber(node, moneyDisplay(shownTotals?.grandTotal ?? "0"));
-      return;
-    }
-    const currentDisplay = moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay);
-    const displayedTotal = parseDisplayedNumber(currentDisplay);
-    if (grandTotal.eq(shownTotals.grandTotal) || displayedTotal?.eq(grandTotal)) {
-      node.textContent = currentDisplay;
+      rejectInvalidNumber(node, currentDisplay);
       return;
     }
     const subtotal = quotationSubtotalFromGrandTotal(grandTotal, totals.taxRate);
@@ -2335,13 +2352,20 @@ export default function PrintableQuotationPage({
       setSaveError("この税込合計は設定した税率では入力できません。小計または別の合計金額を入力してください。");
       return;
     }
-    commitSheetSubtotal(subtotal.toString(), node);
+    // 旧見積では同じ税抜小計でも税込合計の端数が異なることがある。
+    if (subtotal.eq(shownTotals.subtotal)) {
+      setSaveError("");
+      applyPatch({ taxDisplay: grandTotal.minus(subtotal).toString(), grandTotalDisplay: grandTotal.toString() });
+      return;
+    }
+    applyEditedSubtotal(subtotal);
   };
 
   const commitAdjustment = (raw: string, node: HTMLElement) => {
     const adjustment = parseDisplayedNumber(raw);
+    const currentDisplay = adjustmentMoneyDisplay(shownTotals?.adjustment ?? "-");
     if (!shownTotals || adjustment === null) {
-      rejectInvalidNumber(node, shownTotals?.adjustment ?? "0");
+      rejectInvalidNumber(node, currentDisplay);
       return;
     }
     const subtotal = quotationLineTotal({
@@ -2731,7 +2755,7 @@ export default function PrintableQuotationPage({
                   <EditableText value={form.sizeSummary} label="パウチ仕様" onCommit={(next) => update("sizeSummary", next.trim())} />
                 </dd>
               </div>
-              <div><dt>数量</dt><dd><EditableText value={numberDisplay(form.quantity)} label="見積数量" className="money" onCommit={commitQuantity} /> 枚</dd></div>
+              <div><dt>数量</dt><dd><EditableText value={numberDisplay(form.quantity)} numericValue={form.quantity} label="見積数量" className="money" onCommit={commitQuantity} /> 枚</dd></div>
               <div><dt>充填仕様</dt><dd className="compact-list" data-testid="filling-spec">{fillingSpecDisplay ? (
                 <>
                 {!fillingSpecDisplay.roomGrid && fillingSpecDisplay.roomUnits.length ? (
@@ -2835,7 +2859,7 @@ export default function PrintableQuotationPage({
                   </div>
                   <div className="price-value-row">
                     <strong className="price-value">
-                      <EditableText value={numberDisplay(form.quantity)} label="数量" className="money" onCommit={commitQuantity} />
+                      <EditableText value={numberDisplay(form.quantity)} numericValue={form.quantity} label="数量" className="money" onCommit={commitQuantity} />
                     </strong>
                     <small className="price-unit">枚</small>
                   </div>
@@ -2846,7 +2870,7 @@ export default function PrintableQuotationPage({
                   </div>
                   <div className="price-value-row">
                     <strong className="price-value">
-                      <EditableText value={moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay)} label="税込合計" className="money" onCommit={commitSheetGrandTotal} />
+                      <EditableText value={moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay)} numericValue={shownTotals.grandTotal} label="税込合計" className="money" onCommit={commitSheetGrandTotal} />
                     </strong>
                   </div>
                 </div>
@@ -2868,9 +2892,9 @@ export default function PrintableQuotationPage({
                         <strong><EditableText value={form.bulkItemName} label="バルク項目名" onCommit={(next) => update("bulkItemName", next.trim())} /></strong>
                         <small><EditableText value={form.bulkItemDescription} label="バルク説明" multiline onCommit={(next) => update("bulkItemDescription", next)} /></small>
                       </td>
-                      <td data-testid="bulk-unit-price"><EditableText value={moneyDisplay(shownTotals.bulkUnit, form.bulkUnitDisplay, 2)} label="バルク販売単価" className="money" onCommit={commitBulkUnit} /> /g</td>
+                      <td data-testid="bulk-unit-price"><EditableText value={moneyDisplay(shownTotals.bulkUnit, form.bulkUnitDisplay, 2)} numericValue={shownTotals.bulkUnit} label="バルク販売単価" className="money" onCommit={commitBulkUnit} /> /g</td>
                       <td data-testid="bulk-usage">{formatNumber(calculationChecklistSnapshot?.bulkUsageMl ?? "0")} g</td>
-                      <td><EditableText value={moneyDisplay(shownTotals.bulkAmount, form.bulkAmountDisplay)} label="バルク金額" className="money" onCommit={commitBulkAmount} /></td>
+                      <td><EditableText value={moneyDisplay(shownTotals.bulkAmount, form.bulkAmountDisplay)} numericValue={shownTotals.bulkAmount} label="バルク金額" className="money" onCommit={commitBulkAmount} /></td>
                     </tr>
                   ) : null}
                   <tr>
@@ -2878,9 +2902,9 @@ export default function PrintableQuotationPage({
                       <strong><EditableText value={form.fillingItemName} label="充填・加工項目名" onCommit={(next) => update("fillingItemName", next.trim())} /></strong>
                       <small><EditableText value={form.fillingItemDescription} label="充填・加工説明" multiline onCommit={(next) => update("fillingItemDescription", next)} /></small>
                     </td>
-                    <td data-testid="filling-unit-price"><EditableText value={moneyDisplay(shownTotals.fillingUnit, form.fillingUnitDisplay, 2)} label="充填・加工単価" className="money" onCommit={commitFillingUnit} /></td>
-                    <td><EditableText value={numberDisplay(form.quantity)} label="充填・加工数量" className="money" onCommit={commitQuantity} /> 枚</td>
-                    <td><EditableText value={moneyDisplay(shownTotals.fillingAmount, form.fillingAmountDisplay)} label="充填・加工金額" className="money" onCommit={commitFillingAmount} /></td>
+                    <td data-testid="filling-unit-price"><EditableText value={moneyDisplay(shownTotals.fillingUnit, form.fillingUnitDisplay, 2)} numericValue={shownTotals.fillingUnit} label="充填・加工単価" className="money" onCommit={commitFillingUnit} /></td>
+                    <td><EditableText value={numberDisplay(form.quantity)} numericValue={form.quantity} label="充填・加工数量" className="money" onCommit={commitQuantity} /> 枚</td>
+                    <td><EditableText value={moneyDisplay(shownTotals.fillingAmount, form.fillingAmountDisplay)} numericValue={shownTotals.fillingAmount} label="充填・加工金額" className="money" onCommit={commitFillingAmount} /></td>
                   </tr>
                   <tr>
                     <td>
@@ -2895,10 +2919,10 @@ export default function PrintableQuotationPage({
                       ) : null}
                     </td>
                     <td>
-                      <span data-testid="film-meter-price"><EditableText value={moneyDisplay(shownTotals.filmUnit, form.filmUnitDisplay, 2)} label="フィルム販売m単価" className="money" onCommit={commitFilmMeterUnit} /> /m</span>
-                      <small data-testid="film-pouch-price">パウチ換算 <EditableText value={moneyDisplay(shownTotals.filmPouchUnit, form.filmPouchUnitDisplay, 2)} label="フィルムパウチ換算単価" className="money" onCommit={(next, node) => commitFilmPouchUnit(next, node)} /> /枚</small>
+                      <span data-testid="film-meter-price"><EditableText value={moneyDisplay(shownTotals.filmUnit, form.filmUnitDisplay, 2)} numericValue={shownTotals.filmUnit} label="フィルム販売m単価" className="money" onCommit={commitFilmMeterUnit} /> /m</span>
+                      <small data-testid="film-pouch-price">パウチ換算 <EditableText value={moneyDisplay(shownTotals.filmPouchUnit, form.filmPouchUnitDisplay, 2)} numericValue={shownTotals.filmPouchUnit} label="フィルムパウチ換算単価" className="money" onCommit={(next, node) => commitFilmPouchUnit(next, node)} /> /枚</small>
                     </td>
-                    <td><span data-testid="film-order-length"><EditableText value={numberDisplay(shownTotals.filmOrderLength, form.filmOrderLengthM)} label="フィルム発注長さ" onCommit={(next, node) => {
+                    <td><span data-testid="film-order-length"><EditableText value={numberDisplay(shownTotals.filmOrderLength, form.filmOrderLengthM)} numericValue={shownTotals.filmOrderLength} label="フィルム発注長さ" onCommit={(next, node) => {
                       const length = parseDisplayedNumber(next);
                       if (!length || !length.gt(0)) {
                         rejectInvalidNumber(node, numberDisplay(form.filmOrderLengthM));
@@ -2921,7 +2945,7 @@ export default function PrintableQuotationPage({
                         grandTotalDisplay: "",
                       });
                     }} /> m</span></td>
-                    <td><EditableText value={moneyDisplay(shownTotals.filmAmount, form.filmAmountDisplay)} label="フィルム金額" className="money" onCommit={commitFilmAmount} /></td>
+                    <td><EditableText value={moneyDisplay(shownTotals.filmAmount, form.filmAmountDisplay)} numericValue={shownTotals.filmAmount} label="フィルム金額" className="money" onCommit={commitFilmAmount} /></td>
                   </tr>
                   {shownTotals && combineInitialFees ? (
                     <tr data-testid="combined-initial-fee-line">
@@ -2939,9 +2963,9 @@ export default function PrintableQuotationPage({
                       <small><EditableText value={form.copperItemDescription} label="銅版費説明" multiline onCommit={(next) => update("copperItemDescription", next)} /></small>
                       <small className="film-composition">印刷色1色につき新規銅版1本を作成します。</small>
                       </td>
-                      <td><EditableText value={moneyDisplay(shownTotals.copperColorUnit, form.copperUnitDisplay, 0)} label="銅版費単価" className="money" onCommit={commitCopperUnit} /> /色</td>
-                      <td><EditableText value={numberDisplay(form.copperColorCount)} label="銅版費数量" className="money" onCommit={commitCopperColorQuantity} /> 色</td>
-                      <td><EditableText value={moneyDisplay(shownTotals.copperAmount, form.copperAmountDisplay)} label="銅版費金額" className="money" onCommit={commitCopperAmount} /></td>
+                      <td><EditableText value={moneyDisplay(shownTotals.copperColorUnit, form.copperUnitDisplay, 0)} numericValue={shownTotals.copperColorUnit} label="銅版費単価" className="money" onCommit={commitCopperUnit} /> /色</td>
+                      <td><EditableText value={numberDisplay(form.copperColorCount)} numericValue={form.copperColorCount} label="銅版費数量" className="money" onCommit={commitCopperColorQuantity} /> 色</td>
+                      <td><EditableText value={moneyDisplay(shownTotals.copperAmount, form.copperAmountDisplay)} numericValue={shownTotals.copperAmount} label="銅版費金額" className="money" onCommit={commitCopperAmount} /></td>
                     </tr>
                   ) : null}
                   {!combineInitialFees && shownTotals && D(shownTotals.setupAmount).gt(0) ? (
@@ -2950,9 +2974,9 @@ export default function PrintableQuotationPage({
                         <strong><EditableText value={form.setupItemName} label="セットアップ項目名" onCommit={(next) => update("setupItemName", next.trim())} /></strong>
                         <small><EditableText value={form.setupItemDescription} label="セットアップ説明" multiline onCommit={(next) => update("setupItemDescription", next)} /></small>
                       </td>
-                      <td data-testid="setup-unit-price"><EditableText value={moneyDisplay(shownTotals.setupUnit, form.setupUnitDisplay, 2)} label="セットアップ販売単価" className="money" onCommit={commitSetupUnit} /> /個</td>
-                      <td><EditableText value={numberDisplay(form.setupQuantity)} label="セットアップ数量" className="money" onCommit={commitSetupQuantity} /> 個</td>
-                      <td><EditableText value={moneyDisplay(shownTotals.setupAmount, form.setupAmountDisplay)} label="セットアップ金額" className="money" onCommit={commitSetupAmount} /></td>
+                      <td data-testid="setup-unit-price"><EditableText value={moneyDisplay(shownTotals.setupUnit, form.setupUnitDisplay, 2)} numericValue={shownTotals.setupUnit} label="セットアップ販売単価" className="money" onCommit={commitSetupUnit} /> /個</td>
+                      <td><EditableText value={numberDisplay(form.setupQuantity)} numericValue={form.setupQuantity} label="セットアップ数量" className="money" onCommit={commitSetupQuantity} /> 個</td>
+                      <td><EditableText value={moneyDisplay(shownTotals.setupAmount, form.setupAmountDisplay)} numericValue={shownTotals.setupAmount} label="セットアップ金額" className="money" onCommit={commitSetupAmount} /></td>
                     </tr>
                   ) : null}
                   {!combineInitialFees && shownTotals && D(shownTotals.customAmount).gt(0) ? (
@@ -2962,7 +2986,7 @@ export default function PrintableQuotationPage({
                         <small><EditableText value={form.customItemDescription} label="カスタム費用説明" multiline onCommit={(next) => update("customItemDescription", next)} /></small>
                       </td>
                       <td data-testid="custom-unit-price"><span className="money">{moneyDisplay(shownTotals.customUnit, undefined, 2)}</span> /個</td>
-                      <td><EditableText value={numberDisplay(form.customQuantity)} label="カスタム費用数量" className="money" onCommit={commitCustomQuantity} /> 個</td>
+                      <td><EditableText value={numberDisplay(form.customQuantity)} numericValue={form.customQuantity} label="カスタム費用数量" className="money" onCommit={commitCustomQuantity} /> 個</td>
                       <td><span className="money" data-testid="custom-amount-fixed">{moneyDisplay(shownTotals.customAmount, undefined, 2)}</span></td>
                     </tr>
                   ) : null}
@@ -2974,16 +2998,16 @@ export default function PrintableQuotationPage({
                     <td>—</td>
                     <td>—</td>
                     <td data-testid="rounding-adjustment">
-                      <EditableText value={shownTotals.adjustment === "-" ? "-" : moneyDisplay(shownTotals.adjustment, form.adjustmentDisplay === "" ? undefined : form.adjustmentDisplay)} label="端数調整" className="money" onCommit={commitAdjustment} />
+                      <EditableText value={adjustmentMoneyDisplay(shownTotals.adjustment)} numericValue={shownTotals.adjustment} label="端数調整" className="money" onCommit={commitAdjustment} />
                     </td>
                   </tr>
                 </tbody>
               </table>
 
               <section className="total-block">
-                <div><span><EditableText value={form.subtotalLabel} label="小計ラベル" onCommit={(next) => update("subtotalLabel", next.trim())} /></span><strong><EditableText value={moneyDisplay(shownTotals.subtotal, form.subtotalDisplay)} label="小計" className="money" onCommit={commitSheetSubtotal} /></strong></div>
-                <div><span><EditableText value={form.taxLabel || `消費税（${formatNumber(Number(form.taxRatePercent), 0)}%）`} label="消費税ラベル" onCommit={(next) => update("taxLabel", next.trim())} /></span><strong><EditableText value={moneyDisplay(shownTotals.tax, form.taxDisplay)} label="消費税" className="money" onCommit={commitSheetTax} /></strong></div>
-                <div className="grand"><span><EditableText value={form.grandTotalLabel} label="合計ラベル" onCommit={(next) => update("grandTotalLabel", next.trim())} /></span><strong><EditableText value={moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay)} label="合計" className="money" onCommit={commitSheetGrandTotal} /></strong></div>
+                <div><span><EditableText value={form.subtotalLabel} label="小計ラベル" onCommit={(next) => update("subtotalLabel", next.trim())} /></span><strong><EditableText value={moneyDisplay(shownTotals.subtotal, form.subtotalDisplay)} numericValue={shownTotals.subtotal} label="小計" className="money" onCommit={commitSheetSubtotal} /></strong></div>
+                <div><span><EditableText value={form.taxLabel || `消費税（${formatNumber(Number(form.taxRatePercent), 0)}%）`} label="消費税ラベル" onCommit={(next) => update("taxLabel", next.trim())} /></span><strong><EditableText value={moneyDisplay(shownTotals.tax, form.taxDisplay)} numericValue={shownTotals.tax} label="消費税" className="money" onCommit={commitSheetTax} /></strong></div>
+                <div className="grand"><span><EditableText value={form.grandTotalLabel} label="合計ラベル" onCommit={(next) => update("grandTotalLabel", next.trim())} /></span><strong><EditableText value={moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay)} numericValue={shownTotals.grandTotal} label="合計" className="money" onCommit={commitSheetGrandTotal} /></strong></div>
               </section>
             </>
           ) : (

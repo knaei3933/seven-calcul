@@ -19,10 +19,12 @@ const { buildQuotationDraft } = await import("@/lib/quotation-draft");
 const { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } = await import("@/lib/quotation-pricing");
 const { upsertFilmPrice } = await import("@/lib/film-price-store");
 const { createGravureKMasterRow, defaultGravureKSource, tokyoDate } = await import("@/lib/gravure-price-store");
-const { getQuotationByNumber } = await import("@/lib/quotation-store");
+const { getQuotationByNumber, getQuotationPdfDownloadMeta, saveIssuedQuotation, saveQuotation } = await import("@/lib/quotation-store");
 const { createUser, createSession } = await import("@/lib/auth-store");
 const { POST: calculatePost } = await import("@/app/api/calculate/route");
 const { POST: quotationPost } = await import("@/app/api/quotations/route");
+const { DELETE: quotationDelete } = await import("@/app/api/quotations/[id]/route");
+const { POST: quotationPdfPost } = await import("@/app/api/quotations/[id]/pdf/route");
 
 const author = await createUser({
   email: "author@727.co.jp",
@@ -301,6 +303,22 @@ async function issueGravureOriginal(number: string, calculation: MatrixCalculati
   return (await issued.json()).record;
 }
 
+async function deleteIssuedQuotation(record: QuotationRecord): Promise<void> {
+  const response = await quotationDelete(new Request(`http://localhost/api/quotations/${record.id}`, {
+    method: "DELETE", headers: { cookie: `pouch_session=${session.token}` },
+  }), { params: Promise.resolve({ id: String(record.id) }) });
+  expect(response.status).toBe(200);
+  expect(await getQuotationByNumber(record.quotationNumber)).toBeNull();
+}
+
+function attachLegacyPdf(recordId: number): Promise<Response> {
+  const form = new FormData();
+  form.set("pdf", new Blob(["%PDF-legacy"], { type: "application/pdf" }), "legacy.pdf");
+  return quotationPdfPost(new Request(`http://localhost/api/quotations/${recordId}/pdf`, {
+    method: "POST", headers: { cookie: `pouch_session=${session.token}` }, body: form,
+  }), { params: Promise.resolve({ id: String(recordId) }) });
+}
+
 describe("gravure validity extension", () => {
   it.each(["K", "Y"] as const)("retains the original %s expiry when a draft reuses the same snapshot without a revision number", async (route) => {
     const calculation = await calculate(await selectedGravureRequest(route));
@@ -314,6 +332,57 @@ describe("gravure validity extension", () => {
     const issued = await quotationPost(issuanceRequest(extended));
     expect(issued.status).toBe(409);
     await expect(issued.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
+    expect(await getQuotationByNumber(extended.quotationNumber)).toBeNull();
+  });
+
+  it.each(["K", "Y"] as const)("keeps the first %s draft expiry after deleting all issued quotations", async (route) => {
+    const calculation = await calculate(await selectedGravureRequest(route));
+    const original = await issueGravureOriginal(`S7-${route}-DELETED-ORIGINAL`, calculation);
+    const body = quotationBody(`S7-${route}-SHORTER`, calculation.result, "0.3", undefined, calculation);
+    const shorter = await quotationPost(issuanceRequest({ ...body, validUntil: "2099-01-05" }));
+    expect(shorter.status).toBe(201);
+    await deleteIssuedQuotation(original);
+    await deleteIssuedQuotation((await shorter.json()).record);
+
+    const extended = { ...body, quotationNumber: `S7-${route}-DELETED-EXTENDED`, validUntil: "2099-01-10" };
+    const rejected = await quotationPost(issuanceRequest(extended));
+    expect(rejected.status).toBe(409);
+    await expect(rejected.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
+    expect(await getQuotationByNumber(extended.quotationNumber)).toBeNull();
+    expect((await quotationPost(issuanceRequest({ ...body, validUntil: original.validUntil }))).status).toBe(201);
+  });
+
+  it("retains the first expiry for an older separate PDF upload after its quotation is deleted", async () => {
+    const calculation = await calculate(await selectedGravureRequest());
+    const body = quotationBody("S7-K-LEGACY-UPLOAD", calculation.result, "0.3", undefined, calculation);
+    const draft = await saveQuotation(body, author.id);
+    const attached = await attachLegacyPdf(draft.id);
+    expect(attached.status).toBe(200);
+    await deleteIssuedQuotation(draft);
+
+    const extended = { ...body, quotationNumber: "S7-K-LEGACY-UPLOAD-EXTENDED", validUntil: "2099-01-10" };
+    const rejected = await quotationPost(issuanceRequest(extended));
+    expect(rejected.status).toBe(409);
+    await expect(rejected.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
+    expect(await getQuotationByNumber(extended.quotationNumber)).toBeNull();
+
+    const longerDraft = await saveQuotation(extended, author.id);
+    const rejectedUpload = await attachLegacyPdf(longerDraft.id);
+    expect(rejectedUpload.status).toBe(409);
+    await expect(rejectedUpload.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
+    expect(await getQuotationPdfDownloadMeta(longerDraft.id)).toBeNull();
+  });
+
+  it("preserves an existing pre-upgrade cap when its first post-upgrade action is deletion", async () => {
+    const calculation = await calculate(await selectedGravureRequest("Y"));
+    const body = quotationBody("S7-Y-PRE-UPGRADE", calculation.result, "0.3", undefined, calculation);
+    const { record: original } = await saveIssuedQuotation(body, author.id, author.role, Buffer.from("%PDF-legacy"), "old.pdf", null);
+    await deleteIssuedQuotation(original);
+
+    const extended = { ...body, quotationNumber: "S7-Y-PRE-UPGRADE-EXTENDED", validUntil: "2099-01-10" };
+    const rejected = await quotationPost(issuanceRequest(extended));
+    expect(rejected.status).toBe(409);
+    await expect(rejected.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
     expect(await getQuotationByNumber(extended.quotationNumber)).toBeNull();
   });
 
