@@ -14,7 +14,7 @@ import {
   QUOTATION_RESTORE_KEY,
   SIMULATOR_STALE_STATUS_KEY,
 } from "@/lib/quotation-shared";
-import { sizeMaster } from "@/lib/constants";
+import { CONNECTED_FILLING_SURCHARGE, sizeMaster } from "@/lib/constants";
 import { allocateGravureSales, BULK_SELLING_MARKUP, calculateCopperQuotation, calculateCustomQuotationTotal, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE } from "@/lib/quotation-pricing";
 import { shortIssuerContactName } from "@/lib/issuer-contact";
 import { fileNameFromContentDisposition } from "@/lib/content-disposition";
@@ -1246,6 +1246,10 @@ export default function PrintableQuotationPage({
             // 自動計算値はform上は空欄のため、表示用に確定した値を上書きする。
             fillingUnitDisplay: shownTotals.fillingUnit,
             fillingAmountDisplay: shownTotals.fillingAmount,
+            bulkUnitDisplay: shownTotals.bulkUnit,
+            bulkAmountDisplay: shownTotals.bulkAmount,
+            setupUnitDisplay: shownTotals.setupUnit,
+            setupAmountDisplay: shownTotals.setupAmount,
             copperUnitDisplay: shownTotals.copperColorUnit,
             copperColorCount: shownTotals.copperColorCount,
             copperAmountDisplay: shownTotals.copperAmount,
@@ -1447,17 +1451,20 @@ export default function PrintableQuotationPage({
         : (parsedPricingFillingCost ?? parsedFillingCost).times(quantity);
       const filmCostTotal = parseDecimal(calculationChecklistSnapshot?.film?.filmTotal)
         ?? (parseDecimal(form.calculationFilmTotal)?.gt(0) ? D(form.calculationFilmTotal) : parsedFilmCost.times(quantity));
+      const connectedChambers = calculationChecklistSnapshot?.connectedChambers
+        ?? Number(form.sizeSummary.match(/([1-4])連/)?.[1] ?? 1);
       return allocateGravureSales({
         quantity,
         margin,
         processingCostTotal,
+        connectedSurchargeRate: D(CONNECTED_FILLING_SURCHARGE[connectedChambers as 1 | 2 | 3 | 4] ?? "0"),
         filmCostTotal,
         filmOrderLength: parsedFilmOrderLength,
         filmCostPerMeter: gravureFilmCostPerMeter,
       });
     })() : null;
     const fillingSellingUnit = gravureAllocation
-      ? gravureAllocation.processingCostTotal.div(quantity).div(D(1).minus(margin))
+      ? gravureAllocation.processingCostTotal.div(quantity).div(D(1).minus(margin)).times(D(1).plus(gravureAllocation.connectedSurchargeRate))
       : (parsedPricingFillingCost ?? parsedFillingCost).div(D(1).minus(parsedTargetMargin ?? D(0)));
     const bulkUsage = parseDecimal(calculationChecklistSnapshot?.bulkUsageMl ?? "0") ?? D(0);
     const bulkSellingTotal = parsedBulkCost.times(quantity).times(BULK_SELLING_MARKUP);
@@ -2216,7 +2223,7 @@ export default function PrintableQuotationPage({
             ) : null}
             {gravureMargin ? (
               <p className="header-note" data-testid="gravure-actual-margin">
-                ①加工費＋②段取り・清掃費＋③フィルムの実利益率 {gravureMargin.actualMargin.times(100).toDecimalPlaces(2).toString()}%（目標 {D(form.targetMargin).times(100).toDecimalPlaces(2).toString()}%、原価 {formatCurrency(gravureMargin.baseCostTotal.toString(), 1)} ／ 販売 {formatCurrency(gravureMargin.salesTotal.toString(), 0)}）
+                ①加工費＋②段取り・清掃費＋③フィルムの実利益率 {gravureMargin.actualMargin.times(100).toDecimalPlaces(2).toString()}%（目標 {D(form.targetMargin).times(100).toDecimalPlaces(2).toString()}%、原価 {formatCurrency(gravureMargin.baseCostTotal.toString(), 1)} ／ 販売 {formatCurrency(gravureMargin.salesTotal.toString(), 0)}{gravureMargin.connectedSurchargeRate.gt(0) ? `、連結加算 +${gravureMargin.connectedSurchargeRate.times(100).toString()}% 含む` : ""}）
               </p>
             ) : null}
             {selectedCandidateShortage ? (

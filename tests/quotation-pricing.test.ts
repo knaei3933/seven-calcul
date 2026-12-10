@@ -126,6 +126,48 @@ describe("automatic quotation pricing", () => {
     }
   });
 
+  it("adds the 1d13bb8 connected surcharge on top of the ①+②+③ margin target for 2連・3連 gravure", () => {
+    const quoteFor = (connected: 1 | 2 | 3) => {
+      const result = calculatePouchCost({
+        spec: {
+          sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers: connected,
+          fillingMethod: "hopper", fillingLanes: 4, isCustom: false, colorCount: 4,
+          bulkUnitPrice: "0", skuCount: 1,
+        },
+        quantity: "30000",
+        printingMethod: "gravure",
+        parameters: { productionSpeedPerMinute: "80" },
+        targetMargins: ["0.3"],
+      });
+      return { result, quote: calculateAutomaticQuotation(result, "0.3")! };
+    };
+    const expected = {
+      1: { processing: "111409.4", fill: "8.6", film: "199.2", filmAmount: "338640", copper: "137984", subtotal: "734624" },
+      2: { processing: "199438.1", fill: "11.6", film: "199.3", filmAmount: "697550", copper: "133056", subtotal: "1178606" },
+      3: { processing: "319939.8", fill: "27.7", film: "199.8", filmAmount: "699300", copper: "137984", subtotal: "1668284" },
+    } as const;
+    for (const connected of [1, 2, 3] as const) {
+      const { result, quote } = quoteFor(connected);
+      const allocation = quote.gravureMargin!;
+      const rate = D(CONNECTED_FILLING_SURCHARGE[connected]);
+      expect(allocation.processingCostTotal.toString()).toBe(expected[connected].processing);
+      expect(allocation.connectedSurchargeRate.eq(rate)).toBe(true);
+      // 連結加算額 = ①+②原価 ÷ (1−30%) × 加算率。目標額はその分だけ上がる。
+      expect(allocation.connectedSurchargeSales.eq(allocation.processingCostTotal.div("0.7").times(rate))).toBe(true);
+      expect(allocation.targetSalesTotal.eq(allocation.baseCostTotal.div("0.7").plus(allocation.connectedSurchargeSales))).toBe(true);
+      expect(allocation.salesTotal.gte(allocation.targetSalesTotal)).toBe(true);
+      expect(allocation.withinTolerance).toBe(true);
+      expect(quote.display).toMatchObject({
+        fillingUnit: expected[connected].fill,
+        filmUnit: expected[connected].film,
+        filmAmount: expected[connected].filmAmount,
+        copperAmount: expected[connected].copper,
+        subtotal: expected[connected].subtotal,
+      });
+      expect(result.connectedChambers).toBe(connected);
+    }
+  });
+
   it("allocates within tolerance when the film band forces the residual onto processing", () => {
     const allocation = allocateGravureSales({
       quantity: D(30000), margin: D("0.3"),

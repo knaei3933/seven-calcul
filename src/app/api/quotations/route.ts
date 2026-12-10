@@ -304,7 +304,9 @@ const SALES_LINE_FIELDS = [
  * Compares the client-submitted gravure sales lines and totals with the server
  * recalculation from the verified snapshot and target margin. Returns the
  * mismatching field names (empty when every submitted value matches).
- * Missing fields are not mismatches: the server value is stored for them.
+ * Every field is required: the issued PDF is rendered by the client from these
+ * values, so an omitted field would let the stored server value and the PDF
+ * diverge (review-final M-1 gap). Missing or empty fields count as mismatches.
  */
 function mismatchedSalesFields(
   input: QuotationRecordInput,
@@ -313,8 +315,7 @@ function mismatchedSalesFields(
   const submitted = input.payload as Record<string, unknown>;
   const mismatched: string[] = [];
   const compare = (field: string, raw: unknown, expected: string) => {
-    if (raw === undefined || raw === null || raw === "") return;
-    const value = parseDecimal(raw);
+    const value = typeof raw === "string" ? parseDecimal(raw.trim()) : parseDecimal(raw);
     if (!value || !value.eq(D(expected))) mismatched.push(field);
   };
   for (const [field, key] of SALES_LINE_FIELDS) compare(field, submitted[field], display[key]);
@@ -328,7 +329,7 @@ function mismatchedSalesFields(
   compare("tax", input.tax, display.tax);
   compare("grandTotal", input.grandTotal, display.grandTotal);
   const adjustment = submitted.adjustmentDisplay;
-  if (adjustment !== undefined && adjustment !== null && adjustment !== "" && adjustment !== "-") {
+  if (adjustment !== "-") {
     const value = parseDecimal(adjustment);
     if (!value || !value.eq(0)) mismatched.push("adjustmentDisplay");
   }

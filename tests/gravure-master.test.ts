@@ -458,6 +458,28 @@ describe("gravure master foundation", () => {
     });
     const { calculateAutomaticQuotation } = await import("@/lib/quotation-pricing");
     const expectedQuote = calculateAutomaticQuotation(userPayload.result, "0.35")!;
+    // 発行クライアントと同じく、販売ラインと合計を全部送る（M-1: 欠けた項目は不一致扱い）。
+    const linesOf = (quote: typeof expectedQuote) => ({
+      fillingUnitDisplay: quote.display.fillingUnit,
+      fillingAmountDisplay: quote.display.fillingAmount,
+      bulkUnitDisplay: quote.display.bulkUnit,
+      bulkAmountDisplay: quote.display.bulkAmount,
+      setupUnitDisplay: quote.display.setupUnit,
+      setupAmountDisplay: quote.display.setupAmount,
+      copperUnitDisplay: quote.display.copperColorUnit,
+      copperColorCount: quote.display.copperColorCount,
+      copperAmountDisplay: quote.display.copperAmount,
+      customUnitDisplay: quote.display.customUnit,
+      customAmountDisplay: quote.display.customAmount,
+      filmUnitDisplay: quote.display.filmUnit,
+      filmPouchUnitDisplay: quote.display.filmPouchUnit,
+      filmAmountDisplay: quote.display.filmAmount,
+      adjustmentDisplay: "-",
+      pricePerPieceDisplay: quote.display.pricePerPiece,
+      subtotalDisplay: quote.display.subtotal,
+      taxDisplay: quote.display.tax,
+      grandTotalDisplay: quote.display.grandTotal,
+    });
     const totalsOf = (quote: typeof expectedQuote) => ({
       pricePerPiece: quote.display.pricePerPiece,
       subtotal: quote.display.subtotal,
@@ -491,6 +513,7 @@ describe("gravure master foundation", () => {
         customerTelephone: "0000000000",
         customerAddress: "Osaka",
         customerEmail: "customer@gravure.test",
+        ...linesOf(expectedQuote),
         pricingSnapshot: {
           id: userPayload.pricingSnapshot.id,
           sha256: userPayload.pricingSnapshot.sha256,
@@ -534,6 +557,7 @@ describe("gravure master foundation", () => {
     };
     kanaiQuotation.payload = {
       ...quotation.payload,
+      ...linesOf(calculateAutomaticQuotation(adminPayload.result, "0.25")!),
       pricingSnapshot: {
         id: adminPayload.pricingSnapshot.id,
         sha256: adminPayload.pricingSnapshot.sha256,
@@ -587,6 +611,18 @@ describe("gravure master foundation", () => {
     }, userSession.token));
     expect(tamperedTotal.status).toBe(409);
     await expect(tamperedTotal.json()).resolves.toMatchObject({ error: "sales_lines_mismatch", fields: ["subtotal"] });
+    // review-final M-1 の隙: 単価を空欄にして合計だけ合わせた要求（PDFだけ別単価）も拒否する。
+    const blankedLines = await quotationPost(quotationIssuanceRequest({
+      ...quotation,
+      quotationNumber: "S7-BLANKED-LINES-1",
+      payload: { ...quotation.payload, fillingUnitDisplay: "", filmUnitDisplay: undefined },
+    }, userSession.token));
+    expect(blankedLines.status).toBe(409);
+    await expect(blankedLines.json()).resolves.toMatchObject({
+      error: "sales_lines_mismatch",
+      fields: ["fillingUnitDisplay", "filmUnitDisplay"],
+    });
+    expect(await getQuotationByNumber("S7-BLANKED-LINES-1")).toBeNull();
     expect(await getQuotationByNumber("S7-TAMPERED-LINES-1")).toBeNull();
     expect(await getQuotationByNumber("S7-TAMPERED-TOTAL-1")).toBeNull();
 

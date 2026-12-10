@@ -37,9 +37,15 @@ export type GravureMarginAllocation = {
   filmCostTotal: Decimal;
   /** ①+②+③の原価合計 */
   baseCostTotal: Decimal;
-  /** 原価合計 ÷ (1−目標利益率) */
+  /** 原価合計 ÷ (1−目標利益率)（連結加算前） */
+  marginTargetSalesTotal: Decimal;
+  /** 連結加算率（1連0、2連0.2、3連/4連0.8） */
+  connectedSurchargeRate: Decimal;
+  /** 連結加算額 = ①+②原価 ÷ (1−目標利益率) × 連結加算率 */
+  connectedSurchargeSales: Decimal;
+  /** 配分の目標額 = 連結加算前の目標額 ＋ 連結加算額 */
   targetSalesTotal: Decimal;
-  /** 許容上限（目標＋0.1%p）での販売合計 */
+  /** 許容上限（目標＋0.1%p）での販売合計＋連結加算額 */
   maxSalesTotal: Decimal;
   fillingUnit: Decimal;
   fillingAmount: Decimal;
@@ -57,6 +63,8 @@ export type GravureMarginAllocation = {
  * - フィルムm単価は0.1円刻みで、基本100〜200円/mの帯（原価/mが上回る場合は原価以上）に収める。
  * - 充填・加工単価は0.1円刻み。
  * - 販売合計は目標額以上で、実利益率が目標＋0.1%p以内に収まる組み合わせを選ぶ。
+ * - 2連・3連/4連は、その目標額の上に①+②の販売額（①+②原価÷(1−目標利益率)）×連結加算率を
+ *   上乗せする（1d13bb8 と同じ加算率。2026-12 オーナー決定）。上乗せ分は充填・加工ラインに入る。
  *   候補が複数ある場合は、フィルムm単価が本来の配分値（帯適用後）に最も近いものを選ぶ。
  */
 export function allocateGravureSales(input: {
@@ -66,18 +74,24 @@ export function allocateGravureSales(input: {
   filmCostTotal: Decimal;
   filmOrderLength: Decimal;
   filmCostPerMeter: Decimal;
+  connectedSurchargeRate?: Decimal;
 }): GravureMarginAllocation {
   const { quantity, margin, processingCostTotal, filmCostTotal, filmOrderLength } = input;
+  const connectedSurchargeRate = Decimal.max(input.connectedSurchargeRate ?? D(0), 0);
   const baseCostTotal = processingCostTotal.plus(filmCostTotal);
-  const targetSalesTotal = baseCostTotal.div(D(1).minus(margin));
+  const marginTargetSalesTotal = baseCostTotal.div(D(1).minus(margin));
+  const connectedSurchargeSales = processingCostTotal.div(D(1).minus(margin)).times(connectedSurchargeRate);
+  const targetSalesTotal = marginTargetSalesTotal.plus(connectedSurchargeSales);
   const toleranceDenominator = D(1).minus(margin).minus(GRAVURE_MARGIN_TOLERANCE);
-  const maxSalesTotal = toleranceDenominator.gt(0) ? baseCostTotal.div(toleranceDenominator) : targetSalesTotal;
+  const maxSalesTotal = (toleranceDenominator.gt(0) ? baseCostTotal.div(toleranceDenominator) : marginTargetSalesTotal)
+    .plus(connectedSurchargeSales);
   const finish = (fillingUnit: Decimal, filmMeterUnit: Decimal, filmAmount: Decimal): GravureMarginAllocation => {
     const fillingAmount = fillingUnit.times(quantity);
     const salesTotal = fillingAmount.plus(filmAmount);
     const actualMargin = salesTotal.gt(0) ? salesTotal.minus(baseCostTotal).div(salesTotal) : D(0);
     return {
-      processingCostTotal, filmCostTotal, baseCostTotal, targetSalesTotal, maxSalesTotal,
+      processingCostTotal, filmCostTotal, baseCostTotal,
+      marginTargetSalesTotal, connectedSurchargeRate, connectedSurchargeSales, targetSalesTotal, maxSalesTotal,
       fillingUnit, fillingAmount, filmMeterUnit, filmAmount, salesTotal, actualMargin,
       withinTolerance: salesTotal.gte(targetSalesTotal) && salesTotal.lte(maxSalesTotal),
     };
@@ -272,7 +286,7 @@ export function calculateAutomaticQuotation(
   // グラビアは ①+② の実原価に目標利益率を適用する（連結加算率は使わない）。
   const gravureProcessingCostTotal = D(result.costComponents.variableProcessing).plus(result.costComponents.fixedLot);
   const pricingFillingCostPerPiece = isGravure
-    ? gravureProcessingCostTotal.div(quantity)
+    ? gravureProcessingCostTotal.div(quantity).times(D(1).plus(connectedFillingSurcharge))
     : result.singleConnectedProcessingCostPerPiece
     ? D(result.singleConnectedProcessingCostPerPiece)
       .times(D(result.connectedChambers))
@@ -341,6 +355,7 @@ export function calculateAutomaticQuotation(
       quantity,
       margin,
       processingCostTotal: gravureProcessingCostTotal,
+      connectedSurchargeRate: connectedFillingSurcharge,
       filmCostTotal: D(result.costComponents.film),
       filmOrderLength,
       filmCostPerMeter: gravureFilmCostPerMeter,

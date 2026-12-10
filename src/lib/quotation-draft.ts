@@ -130,9 +130,10 @@ export function buildQuotationDraft(
   const connectedFillingSurcharge = D(CONNECTED_FILLING_SURCHARGE[result.connectedChambers] ?? "0");
   // 加算率の倍率を厳密に保つため中間基準値は丸めない（最終単価で小数第1位へ切り上げ）。
   // 基本額は 1連基準 × 連結室数（2連なら6+6=12円）、その基本額に加算率を乗じる。
-  // グラビアは ①+② の実原価合計を基準にする（連結加算率は使わない）。
+  // グラビアは ①+② の実原価合計を基準にし、連結加算率（2連+20%、3連/4連+80%）を上乗せする。
   const pricingFillingCost = result.printingMethod === "gravure"
     ? D(result.costComponents.variableProcessing).plus(result.costComponents.fixedLot).div(result.quantity)
+      .times(D(1).plus(connectedFillingSurcharge))
     : result.singleConnectedProcessingCostPerPiece
     ? D(result.singleConnectedProcessingCostPerPiece)
       .times(D(result.connectedChambers))

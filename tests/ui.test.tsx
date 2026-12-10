@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuotationPage from "@/app/simulator-client";
+import QuotePage from "@/app/quote/quote-client";
 import { calculatePouchCost, type CostResult } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
 import { defaultGravureRollParameters } from "@/lib/gravure-roll";
@@ -10,6 +11,10 @@ import { QUOTATION_DRAFT_KEY } from "@/lib/quotation-draft";
 import { SIMULATOR_STALE_STATUS_KEY } from "@/lib/quotation-shared";
 import type { PouchSpec } from "@/lib/types";
 import type { PrintCandidate } from "@/lib/print-recommendation";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
 
 describe("quotation UI", () => {
   beforeEach(() => sessionStorage.clear());
@@ -405,6 +410,39 @@ describe("quotation UI", () => {
     await user.type(width, "42");
     expect(await screen.findByTestId("custom-size-info")).toHaveTextContent("原反幅（自動）＝383mm");
     expect(screen.getByTestId("calculate-desktop")).toBeEnabled();
+  });
+
+  it("shows the custom charge as cost ¥285,400 in the simulator and ¥313,940 (+10%) on the quotation", async () => {
+    const user = userEvent.setup();
+    render(<QuotationPage />);
+    await user.click(screen.getByLabelText("カスタム区分"));
+    const input = {
+      spec: {
+        sizeKey: "round-50x60", customWidthMm: "50", customLengthMm: "60", fillMlPerChamber: "3", connectedChambers: 1,
+        fillingMethod: "hopper", fillingLanes: 4, isCustom: true, colorCount: 4, bulkUnitPrice: "0", skuCount: 1,
+      } as PouchSpec,
+      quantity: "10000", printingMethod: "digital" as const,
+      parameters: defaultParameters, gravureParameters: defaultGravureRollParameters(),
+    };
+    const calculation = calculatePouchCost({ ...input, recommendationMode: true });
+    expect(calculation.customCharge).toBe("285400");
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({
+      result: calculation, originalResult: calculation, candidates: calculation.recommendationCandidates ?? [],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    await user.click(screen.getByTestId("calculate-desktop"));
+    await waitFor(() => expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "calculated"));
+    // 原価シミュレーター: ⑤カスタム費用は原価 ¥285,400。
+    expect(screen.getAllByTestId("cost-custom").some((node) => node.textContent?.includes("285,400"))).toBe(true);
+    const draft = JSON.parse(sessionStorage.getItem(QUOTATION_DRAFT_KEY) ?? "null");
+    expect(draft).toMatchObject({ customLotCost: "285400" });
+
+    // 見積書: 原価×1.1 = ¥313,940。
+    cleanup();
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ customers: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("custom-line")).toBeVisible());
+    expect(screen.getByTestId("custom-unit-price")).toHaveTextContent("313,940");
+    expect(screen.getByTestId("custom-line")).toHaveTextContent("￥313,940");
   });
 
   it("reflects connected chambers immediately in chamber count and bulk usage", async () => {
