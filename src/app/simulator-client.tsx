@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CalculationInput, CostResult } from "@/lib/calculation";
 import { CONNECTED_PRODUCTION_SPEED_FACTOR, defaultParameters, defaultProductionSpeedForSpec, machineChargeBasis, sizeMaster, standardSizeMasterForSpec } from "@/lib/constants";
 import { displayAmount } from "@/lib/calculation";
@@ -1153,10 +1153,13 @@ export default function QuotationPage({
   const [shortagePlansOpen, setShortagePlansOpen] = useState(false);
   const [redactedCompareOpen, setRedactedCompareOpen] = useState(false);
   const requestOrderRef = useRef(0);
+  const latestFormRef = useRef(form);
   const [simulatorStateLoaded, setSimulatorStateLoaded] = useState(false);
   const [productionSpeedManual, setProductionSpeedManual] = useState(false);
   const [liquidMaster, setLiquidMaster] = useState<LiquidMasterItem[]>([]);
   const [liquidDraft, setLiquidDraft] = useState({ name: "", unitPriceYen: "", memo: "" });
+
+  useLayoutEffect(() => { latestFormRef.current = form; }, [form]);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -1453,9 +1456,9 @@ export default function QuotationPage({
   // The original quantity remains available for the "return to original input"
   // card, but the left-side form follows the selected plan quantity.
   const selectedQuantitiesMatchForm = !selectedRecommendation || (
-    D(form.quantity).eq(D(selectedRecommendation.adjustedQuantity))
+    parseDecimal(form.quantity)?.eq(selectedRecommendation.adjustedQuantity) === true
     && form.skus.every((sku, index) => (
-      D(sku.quantity).eq(D(selectedRecommendation.adjustedSkuQuantities[index] ?? selectedRecommendation.adjustedQuantity))
+      parseDecimal(sku.quantity)?.eq(selectedRecommendation.adjustedSkuQuantities[index] ?? selectedRecommendation.adjustedQuantity) === true
     ))
   );
   const staleResult = serverResult !== null && (
@@ -1521,6 +1524,21 @@ export default function QuotationPage({
     localStorage.setItem("pouch-current-checklist-snapshot-persistent-v1", checklistSnapshotJson);
   }, [effectiveParameters, effectiveSize, form.bulkPrice, form.lengthMm, form.setupCost, form.setupQuantity, form.skus, form.widthMm, normalizedGravureParameters, parameters.lossRate]);
 
+  // 候補を取得している間もフォームは編集できる。送信時のフォームにだけ結果を反映する。
+  const isCurrentCalculation = (requestOrder: number) =>
+    requestOrder === requestOrderRef.current && latestFormRef.current === form;
+
+  const applyCandidateQuantities = (quantity: string, skuQuantities: readonly string[]) => {
+    setForm((current) => {
+      if (current !== form) return current;
+      return {
+        ...current,
+        quantity,
+        skus: current.skus.map((sku, index) => ({ ...sku, quantity: skuQuantities[index] ?? quantity })),
+      };
+    });
+  };
+
   const selectCandidate = async (
     candidate: PrintCandidate,
     reprice = false,
@@ -1560,13 +1578,13 @@ export default function QuotationPage({
         selectedCandidateTargetMargins: candidateTargetMargins,
       };
       const { response, payload } = await postCalculationWithTimeout(calculationRequest);
+      if (!isCurrentCalculation(requestOrder)) return;
       if (!response.ok) throw new Error(payload.error ?? "candidate_calculation_failed");
       const returnedProjection = returnedProjectionFrom(payload);
       const hasFullReturnedResult = isCostResult(payload.result)
         && isCostResult(payload.originalResult)
         && Array.isArray(payload.candidates);
       if (returnedProjection && !hasFullReturnedResult) {
-        if (requestOrder !== requestOrderRef.current) return;
         setRecommendationModalOpen(true);
         setRedactedCompareOpen(false);
         setRedactedCalculation({
@@ -1575,18 +1593,10 @@ export default function QuotationPage({
           request: calculationRequest,
           selectedCandidateId: candidate.id,
         });
-        setForm((old) => ({
-          ...old,
-          quantity: returnedProjection.quantity,
-          skus: old.skus.map((sku, index) => ({
-            ...sku,
-            quantity: candidate.adjustedSkuQuantities[index] ?? returnedProjection.quantity,
-          })),
-        }));
+        applyCandidateQuantities(returnedProjection.quantity, candidate.adjustedSkuQuantities);
         setCalculatedAt(new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
         return;
       }
-      if (requestOrder !== requestOrderRef.current) return;
       if (!isCostResult(payload.result) || !isCostResult(payload.originalResult)) {
         throw new Error("candidate_response_invalid");
       }
@@ -1648,14 +1658,7 @@ export default function QuotationPage({
         originalCalculationRequest: basis.originalCalculationRequest ?? basis.calculationRequest,
         pricingSnapshot: pricingSnapshot ?? basis.pricingSnapshot,
       });
-      setForm((old) => ({
-        ...old,
-        quantity: expectedAdjustedQuantity.toString(),
-        skus: old.skus.map((sku, index) => ({
-          ...sku,
-          quantity: candidate.adjustedSkuQuantities[index] ?? expectedAdjustedQuantity.toString(),
-        })),
-      }));
+      applyCandidateQuantities(expectedAdjustedQuantity.toString(), candidate.adjustedSkuQuantities);
       const adjustedQuantities = candidate.adjustedSkuQuantities;
       const totalAdjustedQuantity = adjustedQuantities.reduce<Decimal>(
         (total, value) => total.plus(D(value)),
@@ -1679,7 +1682,7 @@ export default function QuotationPage({
         };
       }));
     } catch (error) {
-      if (requestOrder === requestOrderRef.current) {
+      if (isCurrentCalculation(requestOrder)) {
         const mappedError = calculationErrorFor(error, "candidate_calculation_failed");
         const displayError = {
           code: mappedError.code,
@@ -1757,8 +1760,8 @@ export default function QuotationPage({
         selectedCandidateTargetMargins: basisRequest.selectedCandidateTargetMargins ?? [],
       };
       const { response, payload } = await postCalculationWithTimeout(request);
+      if (!isCurrentCalculation(requestOrder)) return;
       if (!response.ok) throw new Error(payload.error ?? "candidate_refresh_failed");
-      if (requestOrder !== requestOrderRef.current) return;
       if (
         !isCostResult(payload.originalResult)
         || !Array.isArray(payload.candidates)
@@ -1800,10 +1803,10 @@ export default function QuotationPage({
           selectedCandidateTargetMargins: candidateTargetMargins,
         };
         const selectionResponse = await postCalculationWithTimeout(selectionRequest);
+        if (!isCurrentCalculation(requestOrder)) return;
         if (!selectionResponse.response.ok) {
           throw new Error(selectionResponse.payload.error ?? "candidate_refresh_failed");
         }
-        if (requestOrder !== requestOrderRef.current) return;
         if (
           !isCostResult(selectionResponse.payload.result)
           || !isCostResult(selectionResponse.payload.originalResult)
@@ -1844,14 +1847,7 @@ export default function QuotationPage({
           originalCalculationRequest: serverResult.originalCalculationRequest ?? serverResult.calculationRequest ?? basisRequest,
           pricingSnapshot: selectionPricingSnapshot ?? serverResult.pricingSnapshot,
         });
-        setForm((old) => ({
-          ...old,
-          quantity: refreshedSelectedCandidate.adjustedQuantity,
-          skus: old.skus.map((sku, index) => ({
-            ...sku,
-            quantity: refreshedSelectedCandidate.adjustedSkuQuantities[index] ?? refreshedSelectedCandidate.adjustedQuantity,
-          })),
-        }));
+        applyCandidateQuantities(refreshedSelectedCandidate.adjustedQuantity, refreshedSelectedCandidate.adjustedSkuQuantities);
         writeChecklistSnapshot(selectedResult, refreshedSelectedCandidate.adjustedSkuQuantities.map((quantity, index) => ({
           name: form.skus[index]?.bulkName || form.skus[index]?.name || `充填物${index + 1}`,
           quantity,
@@ -1888,7 +1884,7 @@ export default function QuotationPage({
       });
     } catch (error) {
       if (!refreshError && error instanceof Error) refreshError = error.message;
-      if (requestOrder === requestOrderRef.current) {
+      if (isCurrentCalculation(requestOrder)) {
         const mappedError = calculationErrorFor(error, "candidate_refresh_failed");
         setSelectionError({
           code: mappedError.code,
@@ -1939,26 +1935,23 @@ export default function QuotationPage({
         selectedCandidateTargetMargins: candidateTargetMargins,
       };
       const { response, payload } = await postCalculationWithTimeout(request);
+      if (!isCurrentCalculation(requestOrder)) return;
       if (!response.ok) throw new Error(payload.error ?? "candidate_calculation_failed");
       const projection = returnedProjectionFrom(payload);
-      if (requestOrder !== requestOrderRef.current || !projection) {
-        throw new Error("candidate_response_invalid");
-      }
+      if (!projection) throw new Error("candidate_response_invalid");
       setRedactedCalculation({
         projection,
         originalRequest: base,
         request,
         selectedCandidateId: candidate.id,
       });
-      setForm((old) => ({
-        ...old,
-              quantity,
-              skus: old.skus.map((sku, index) => ({ ...sku, quantity: adjusted[index] ?? quantity })),
-            }));
+      applyCandidateQuantities(quantity, adjusted);
       setCalculatedAt(new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
     } catch (error) {
-      const mapped = calculationErrorFor(error, "candidate_calculation_failed");
-      setSelectionError(mapped);
+      if (isCurrentCalculation(requestOrder)) {
+        const mapped = calculationErrorFor(error, "candidate_calculation_failed");
+        setSelectionError(mapped);
+      }
     } finally {
       if (requestOrder === requestOrderRef.current) setSelecting(false);
     }
@@ -1987,7 +1980,7 @@ export default function QuotationPage({
         spec: { ...basisCalculationInput.spec, skuQuantities: originalRequest.spec.skuQuantities },
       } : basisCalculationInput;
       let refreshed = await calculateRecommendations(replayBasis);
-      if (requestOrder !== requestOrderRef.current) return;
+      if (!isCurrentCalculation(requestOrder)) return;
       if (refreshed.calculation && previousCandidate) {
         const sameCandidate = refreshed.calculation.candidates.find((candidate) => candidate.id === previousCandidate.id
           && candidate.route === previousCandidate.route);
@@ -1997,7 +1990,7 @@ export default function QuotationPage({
         }
         if (JSON.stringify(replayBasis) !== basisInputJson) {
           refreshed = await calculateRecommendations(basisCalculationInput);
-          if (requestOrder !== requestOrderRef.current) return;
+          if (!isCurrentCalculation(requestOrder)) return;
         }
       }
       setServerResult(refreshed.calculation);
@@ -2008,7 +2001,7 @@ export default function QuotationPage({
       }
       setCalculatedAt(new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
     } catch (error) {
-      if (requestOrder === requestOrderRef.current) {
+      if (isCurrentCalculation(requestOrder)) {
         const displayError = calculationErrorFor(error, "calculation_failed");
         setCalculationError(displayError);
         window.dispatchDebugError?.(displayError.code);

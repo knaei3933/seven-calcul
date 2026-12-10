@@ -83,14 +83,18 @@ describe("quotation issuance canonical PDF", () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(["0.25", "0.35"])("keeps gravure margin %s and the quoted prices in the PDF after restore", async (margin) => {
+  it.each([
+    { margin: "0.25", connected: 1, quantity: "30000" },
+    { margin: "0.35", connected: 1, quantity: "30000" },
+    { margin: "0.375", connected: 2, quantity: "50001" },
+  ] as const)("keeps the $connected-chamber gravure margin $margin and printed prices after restore", async ({ margin, connected, quantity }) => {
     const result = calculatePouchCost({
       spec: {
-        sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers: 1,
+        sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers: connected,
         fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
         bulkUnitPrice: "0", skuCount: 1,
       },
-      quantity: "30000",
+      quantity,
       printingMethod: "gravure",
       gravureYRows: defaultGravureYSupplierRows().map((row) => ({
         ...row, supplierUnitPriceYenPerM: "110", effectiveFrom: "2026-10-01", effectiveTo: "2099-12-31",
@@ -98,15 +102,21 @@ describe("quotation issuance canonical PDF", () => {
       targetMargins: [margin],
     });
     const quote = calculateAutomaticQuotation(result, margin)!;
-    expect(Number(quote.display.filmUnit)).toBeLessThan(200);
+    if (connected === 1) expect(Number(quote.display.filmUnit)).toBeLessThan(200);
+    if (connected === 2) expect(quote.subtotal.isInteger()).toBe(false);
     const draft = buildQuotationDraft(result, {
       quotationNumber: "", sourceHash: result.audit.resultJsonSha256, resultHash: result.audit.resultJsonSha256,
-      widthMm: "60", lengthMm: "80", connected: "1", skuNames: ["テスト製品"], targetMargin: margin,
+      widthMm: "60", lengthMm: "80", connected: String(connected), skuNames: ["テスト製品"], targetMargin: margin,
       printingMethod: "gravure", filmComposition: "PET12+AL7+PET12+LLDPE50μ", parameters: defaultParameters,
       lossRate: defaultParameters.lossRate, bulkUnitPrice: "0", webWidthMm: 556, lanes: 4, pitchMm: "86",
       pitchAddMm: "6", prodMultiplier: 6, colorCount: 4,
     });
-    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(draft));
+    const publicProjection = { printingMethod: "gravure", quantity, connectedChambers: connected };
+    const pricingSnapshot = {
+      id: "test-snapshot", sha256: "a".repeat(64), publicProjectionHash: "b".repeat(64),
+      publicProjection,
+    };
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify({ ...draft, pricingSnapshot }));
     const issued: QuotationRecordInput[] = [];
     const previewDocuments: string[] = [];
     serializeQuotationPreviewMock.mockImplementation((preview: HTMLElement) => {
@@ -126,6 +136,11 @@ describe("quotation issuance canonical PDF", () => {
     const user = userEvent.setup();
     await issueQuotation(user);
     const original = issued[0];
+    const originalMarginText = screen.getByTestId("gravure-actual-margin").textContent;
+    const printedTotals = (html: string) => {
+      const document = new DOMParser().parseFromString(html, "text/html");
+      return ["小計", "消費税", "合計"].map((label) => document.querySelector(`[aria-label="${label}"]`)?.textContent);
+    };
     expect(original).toMatchObject({
       targetMargin: margin, subtotal: quote.display.subtotal,
       payload: { fillingUnitDisplay: quote.display.fillingUnit, filmUnitDisplay: quote.display.filmUnit },
@@ -136,26 +151,44 @@ describe("quotation issuance canonical PDF", () => {
     sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "input-changed");
     sessionStorage.setItem("pouch-active-quotation-revision-v1", JSON.stringify({ form: { targetMargin: "0.4" } }));
     const { quotationNumber, ...revision } = original.payload;
+    const marginBase = quote.gravureMargin!;
+    // The server stores exact aggregate costs in snapshot-backed quotations without a checklist.
+    const storedSnapshotCosts = connected === 2 ? {
+      calculationChecklistSnapshot: undefined,
+      calculationFilmTotal: undefined,
+      fillingCostPerPiece: quote.processingCostPerPiece.toString(),
+      pricingFillingCostPerPiece: quote.pricingFillingCostPerPiece.toString(),
+      gravureMarginBase: {
+        processingCostTotal: marginBase.processingCostTotal.toString(),
+        filmCostTotal: marginBase.filmCostTotal.toString(),
+      },
+    } : {};
     sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify({
       ...revision,
       revisionOf: quotationNumber,
+      ...publicProjection,
+      ...storedSnapshotCosts,
       pricingSnapshotJson: "",
-      pricingSnapshot: {
-        id: "test-snapshot", sha256: "a".repeat(64), publicProjectionHash: "b".repeat(64),
-        publicProjection: { printingMethod: "gravure", quantity: original.quantity },
-      },
+      pricingSnapshot,
     }));
     render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("gravure-actual-margin").textContent).toBe(originalMarginText));
+    expect(screen.getByRole("textbox", { name: "小計" })).toHaveTextContent(formatCurrency(original.subtotal, 0));
+    cleanup();
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("gravure-actual-margin").textContent).toBe(originalMarginText));
     await fillRequiredIssueFields(user);
     await user.click(screen.getByTestId("save-history"));
     await waitFor(() => expect(screen.getByTestId("issue-success")).toBeVisible());
     expect(issued[1]).toMatchObject({
-      targetMargin: margin, subtotal: original.subtotal,
+      targetMargin: margin, subtotal: original.subtotal, tax: original.tax, grandTotal: original.grandTotal,
       payload: { pricingSnapshot: { publicProjection: { publicProjectionHash: "b".repeat(64) } } },
     });
     expect(previewDocuments).toHaveLength(2);
     for (const html of previewDocuments) {
-      expect(html).toContain(formatCurrency(quote.display.subtotal, 0));
+      expect(printedTotals(html)).toEqual([
+        formatCurrency(original.subtotal, 0), formatCurrency(original.tax, 0), formatCurrency(original.grandTotal, 0),
+      ]);
       expect(html).toContain(formatCurrency(quote.display.filmUnit, 1));
       expect(html).not.toContain("目標利益率");
     }

@@ -36,6 +36,11 @@ import type { CanonicalPublicProjection } from "@/lib/gravure-price-store";
 import { serializeQuotationPreviewToHtmlDocument } from "@/lib/quote-preview-svg";
 import { formatQuoteNotesForSheet, parseQuoteNotesFromSheet } from "@/lib/quote-notes";
 
+type GravureMarginCosts = {
+  processingCostTotal: string;
+  filmCostTotal: string;
+};
+
 type QuoteForm = {
   quotationNumber: string;
   revisionOf: string;
@@ -120,6 +125,7 @@ type QuoteForm = {
   filmMeterPrice: string;
   filmOrderLengthM: string;
   calculationFilmTotal: string;
+  savedGravureMarginBase: (GravureMarginCosts & { quantity: string; connectedChambers?: number }) | null;
   targetMargin: string;
   taxRatePercent: string;
   deliveryDate: string;
@@ -336,6 +342,7 @@ const defaultQuote: QuoteForm = {
   filmMeterPrice: "0",
   filmOrderLengthM: "0",
   calculationFilmTotal: "0",
+  savedGravureMarginBase: null,
   targetMargin: "0.4",
   taxRatePercent: "10",
   deliveryDate: DIGITAL_DELIVERY_DATE,
@@ -986,12 +993,14 @@ export default function PrintableQuotationPage({
           purchaseOrderJson?: string;
           calculationChecklistSnapshot?: CalculationChecklistSnapshot;
           selectedCandidateShortage?: boolean;
+          gravureMarginBase?: GravureMarginCosts;
+          connectedChambers?: number;
           pricingSnapshot?: { id: string; sha256: string; publicProjection: CanonicalPublicProjection; publicProjectionHash?: string };
         };
         const restoredForm = { ...quoteFormDefaults(ownerProfile) };
         (Object.keys(defaultQuote) as (keyof QuoteForm)[]).forEach((key) => {
           const value = restored[key];
-          if (typeof value === "string" && !Array.isArray(restoredForm[key])) restoredForm[key] = value as never;
+          if (typeof value === "string" && typeof restoredForm[key] === "string") restoredForm[key] = value as never;
         });
         if (Array.isArray(restored.skuNames) && restored.skuNames.every((name) => typeof name === "string")) {
           restoredForm.skuNames = restored.skuNames as string[];
@@ -1006,13 +1015,25 @@ export default function PrintableQuotationPage({
           const { publicProjection, publicProjectionHash, ...reference } = restored.pricingSnapshot;
           restoredForm.pricingSnapshotJson = JSON.stringify({ ...reference, publicProjection: { ...publicProjection, publicProjectionHash } });
         }
+        const processingCostTotal = parseDecimal(restored.gravureMarginBase?.processingCostTotal);
+        const filmCostTotal = parseDecimal(restored.gravureMarginBase?.filmCostTotal);
+        if (processingCostTotal?.gte(0) && filmCostTotal?.gte(0)) {
+          const connectedChambers = restored.connectedChambers;
+          restoredForm.savedGravureMarginBase = {
+            quantity: restoredForm.quantity,
+            processingCostTotal: processingCostTotal.toString(),
+            filmCostTotal: filmCostTotal.toString(),
+            connectedChambers: typeof connectedChambers === "number" && connectedChambers in CONNECTED_FILLING_SURCHARGE
+              ? connectedChambers
+              : undefined,
+          };
+        }
         setForm(restoredForm);
-        let rawChecklistSnapshot: unknown = null;
+        const restoredChecklistSnapshot = restored.calculationChecklistSnapshot ?? null;
+        setCalculationChecklistSnapshot(restoredChecklistSnapshot);
         let parsedPurchaseOrder: PurchaseOrderSnapshot | null = null;
         try {
           const rawPurchaseOrder = restored.purchaseOrderJson ?? (restored.purchaseOrder ? JSON.stringify(restored.purchaseOrder) : "");
-          const rawChecklistSnapshot = restored.calculationChecklistSnapshot;
-          setCalculationChecklistSnapshot(rawChecklistSnapshot ? rawChecklistSnapshot as CalculationChecklistSnapshot : null);
           parsedPurchaseOrder = rawPurchaseOrder ? JSON.parse(rawPurchaseOrder) as PurchaseOrderSnapshot : null;
           setPurchaseOrder(parsedPurchaseOrder);
         } catch { setPurchaseOrder(null); }
@@ -1021,7 +1042,7 @@ export default function PrintableQuotationPage({
         sessionStorage.setItem(ACTIVE_REVISION_KEY, JSON.stringify({
           form: restoredForm,
           purchaseOrder: parsedPurchaseOrder,
-          calculationChecklistSnapshot: rawChecklistSnapshot,
+          calculationChecklistSnapshot: restoredChecklistSnapshot,
           sourceVersion: typeof restored.resultHash === "string" ? restored.resultHash : "",
           selectedCandidateShortage: restored.selectedCandidateShortage === true,
           checklistUrl,
@@ -1433,6 +1454,7 @@ export default function PrintableQuotationPage({
   const issueButtonDisabled = !issueReady || saving || quoteDraftStale;
   const isGravureQuote = form.printingMethod === "gravure"
     || /"printingMode"?|"printingMethod"\s*:\s*"gravure"/.test(form.calculationRequestJson);
+  const hasGravurePricingSnapshot = form.printingMethod === "gravure" && Boolean(form.pricingSnapshotJson);
   const deliveryDateForQuote = isGravureQuote
     ? GRAVURE_DELIVERY_DATE
     : form.deliveryDate || DIGITAL_DELIVERY_DATE;
@@ -1444,14 +1466,17 @@ export default function PrintableQuotationPage({
     const taxRate = parsedTaxRatePercent.div(100);
     // グラビアは ①+②+③ の原価合計に目標利益率を適用する（シミュレーター・サーバーと同じ配分関数）。
     const gravureAllocation = form.printingMethod === "gravure" ? (() => {
-      const processingCostTotal = calculationChecklistSnapshot
-        && parseDecimal(calculationChecklistSnapshot.variableProcessingTotal)
-        && parseDecimal(calculationChecklistSnapshot.fixedLotCost)
-        ? D(calculationChecklistSnapshot.variableProcessingTotal).plus(calculationChecklistSnapshot.fixedLotCost)
-        : (parsedPricingFillingCost ?? parsedFillingCost).times(quantity);
-      const filmCostTotal = parseDecimal(calculationChecklistSnapshot?.film?.filmTotal)
+      const savedBase = form.savedGravureMarginBase?.quantity === form.quantity ? form.savedGravureMarginBase : null;
+      const variableProcessing = parseDecimal(calculationChecklistSnapshot?.variableProcessingTotal);
+      const fixedLotCost = parseDecimal(calculationChecklistSnapshot?.fixedLotCost);
+      const processingCostTotal = parseDecimal(savedBase?.processingCostTotal)
+        ?? (variableProcessing && fixedLotCost
+          ? variableProcessing.plus(fixedLotCost)
+          : (parsedPricingFillingCost ?? parsedFillingCost).times(quantity));
+      const filmCostTotal = parseDecimal(savedBase?.filmCostTotal)
+        ?? parseDecimal(calculationChecklistSnapshot?.film?.filmTotal)
         ?? (parseDecimal(form.calculationFilmTotal)?.gt(0) ? D(form.calculationFilmTotal) : parsedFilmCost.times(quantity));
-      const connectedChambers = calculationChecklistSnapshot?.connectedChambers
+      const connectedChambers = savedBase?.connectedChambers ?? calculationChecklistSnapshot?.connectedChambers
         ?? Number(form.sizeSummary.match(/([1-4])連/)?.[1] ?? 1);
       return allocateGravureSales({
         quantity,
@@ -1660,7 +1685,7 @@ export default function PrintableQuotationPage({
   // 手入力で単価・金額を変えた場合は発行前に知らせ、自動計算へ戻せるようにする。
   const gravureMargin = totals?.gravureAllocation ?? null;
   const gravureEditedFields = (() => {
-    if (!gravureMargin || !shownTotals || !form.pricingSnapshotJson) return [];
+    if (!gravureMargin || !shownTotals || !hasGravurePricingSnapshot) return [];
     const lines = D(gravureMargin.fillingAmount)
       .plus(gravureMargin.filmAmount)
       .plus(totals!.copperAmount)
@@ -1713,7 +1738,8 @@ export default function PrintableQuotationPage({
   const applyPatch = (patch: Partial<QuoteForm>) => setForm((old) => ({ ...old, ...patch }));
 
   const moneyDisplay = (value: string, override?: string, autoDigits = 0) => {
-    if (override !== undefined) {
+    // 価格スナップショット付きの見積は復元後も同じ表示桁数で印刷する。
+    if (!hasGravurePricingSnapshot && override !== undefined) {
       const parsed = parseDecimal(override);
       if (parsed) return formatCurrency(parsed.toString(), Math.min(parsed.decimalPlaces() ?? 0, 4));
     }

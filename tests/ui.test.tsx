@@ -1544,6 +1544,71 @@ describe("quotation UI", () => {
     expect(sessionStorage.getItem(QUOTATION_DRAFT_KEY)).toBeNull();
   });
 
+  it.each(["recommendations", "candidate"])("preserves order and SKU edits during a delayed gravure %s response", async (stage) => {
+    const { user, fetch } = await openCandidateModal("50001");
+    const selectDomestic = within(screen.getByTestId("recommendation-modal"))
+      .getAllByRole("button", { name: /Y \/ 国内調達/ })
+      .find((button) => !button.hasAttribute("disabled"))!;
+    await user.click(selectDomestic);
+    await waitFor(() => expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("グラビア印刷"));
+    await user.click(within(screen.getByTestId("parameters")).getByText("計算パラメータ調整"));
+    fireEvent.change(screen.getByLabelText("PET 単価 (円/kg)"), { target: { value: "611" } });
+    expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "stale");
+
+    let requestHeld = false;
+    let releaseResponse!: () => void;
+    const delayedResponse = new Promise<void>((resolve) => { releaseResponse = resolve; });
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as CalculationInput;
+      if (Boolean(request.selectedCandidateId) === (stage === "candidate")) {
+        requestHeld = true;
+        await delayedResponse;
+      }
+      return fetch(url, init);
+    });
+    const calculate = screen.getByTestId("calculate-desktop");
+    await user.click(calculate);
+    await waitFor(() => expect(requestHeld).toBe(true));
+    expect(calculate).toBeDisabled();
+
+    const orderQuantity = screen.getByLabelText("発注数量 (枚)");
+    fireEvent.change(orderQuantity, { target: { value: "60000" } });
+    fireEvent.change(screen.getByTestId("sku-count"), { target: { value: "2" } });
+    const sku1 = screen.getByTestId("sku-quantity-0");
+    const sku2 = screen.getByTestId("sku-quantity-1");
+    fireEvent.change(sku1, { target: { value: "35000" } });
+    fireEvent.change(sku2, { target: { value: "25000" } });
+
+    await act(async () => releaseResponse());
+    await waitFor(() => expect(calculate).toBeEnabled());
+    expect(orderQuantity).toHaveValue("60000");
+    expect(sku1).toHaveValue("35000");
+    expect(sku2).toHaveValue("25000");
+    expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "stale");
+    expect(sessionStorage.getItem(QUOTATION_DRAFT_KEY)).toBeNull();
+  });
+
+  it.each(["発注数量 (枚)", "SKU-1 発注枚数"])("lets the user clear and reenter %s with a gravure candidate selected", async (label) => {
+    const { user } = await openCandidateModal();
+    await user.click(within(screen.getByTestId("recommendation-modal")).getByRole("button", { name: /Y \/ 国内調達/ }));
+    await waitFor(() => expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("グラビア印刷"));
+
+    const quantity = label === "発注数量 (枚)"
+      ? screen.getByLabelText<HTMLInputElement>(label)
+      : screen.getByTestId<HTMLInputElement>("sku-quantity-0");
+    const original = quantity.value;
+    await user.clear(quantity);
+    expect(quantity).toHaveValue("");
+    expect(screen.getByTestId("sku-sum-error")).toBeVisible();
+    expect(screen.getByTestId("calculate-desktop")).toBeDisabled();
+    expect(sessionStorage.getItem(QUOTATION_DRAFT_KEY)).toBeNull();
+
+    await user.type(quantity, original);
+    expect(quantity).toHaveValue(original);
+    expect(screen.getByTestId("calculate-desktop")).toBeEnabled();
+    expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "calculated");
+  });
+
   it("supports per-SKU pouch quantities and blocks when the sum differs from the order quantity", async () => {
     const user = userEvent.setup();
     render(<QuotationPage />);
