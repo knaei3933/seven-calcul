@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calculatePouchCost } from "@/lib/calculation";
 import { CONNECTED_FILLING_SURCHARGE, defaultParameters } from "@/lib/constants";
 import { defaultGravureRollParameters } from "@/lib/gravure-roll";
-import { BULK_SELLING_MARKUP, calculateAutomaticQuotation, calculateCopperQuotation, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP } from "@/lib/quotation-pricing";
+import { allocateGravureSales, BULK_SELLING_MARKUP, calculateAutomaticQuotation, calculateCopperQuotation, calculateCustomQuotationTotal, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP, GRAVURE_MARGIN_TOLERANCE } from "@/lib/quotation-pricing";
 import { D, Decimal } from "@/lib/decimal";
 import type { PouchSpec } from "@/lib/types";
 
@@ -46,9 +46,12 @@ describe("automatic quotation pricing", () => {
     expect(quote).not.toBeNull();
     expect(quote!.filmCostPerPiece.eq(D(selected.costPerPieceComponents.film))).toBe(true);
     expect(quote!.filmOrderLength.eq(D(candidate!.orderLengthM))).toBe(true);
-    expect(quote!.display.filmUnit).toBe("200");
-    expect(quote!.display.filmAmount).toBe("340000");
-    expect(quote!.display.filmPouchUnit).toBe("6.8");
+    // ①+②+③の実利益率が目標30%〜30.1%に収まるよう、フィルムm単価は帯内で0.1円刻みに調整される。
+    const filmUnit = D(quote!.display.filmUnit);
+    expect(filmUnit.gte(100) && filmUnit.lte(200)).toBe(true);
+    expect(D(quote!.display.filmAmount).eq(filmUnit.times(quote!.filmOrderLength).toDecimalPlaces(0, Decimal.ROUND_HALF_UP))).toBe(true);
+    expect(quote!.gravureMargin!.actualMargin.gte("0.3")).toBe(true);
+    expect(quote!.gravureMargin!.actualMargin.lte("0.301")).toBe(true);
     expect(quote!.copperCostPerPiece.eq(D(selected.copperPlateCostPerPiece))).toBe(true);
     expect(quote!.copperAmount.eq(D(selected.copperPlateCost).times(COPPER_SELLING_MARKUP))).toBe(true);
   });
@@ -74,16 +77,83 @@ describe("automatic quotation pricing", () => {
     });
     expect(result.costTotal).toBe("543012.4");
     expect(result.singleConnectedProcessingCostPerPiece).toBe("3.8");
-    expect(quote.filmSellingUnit.times(quote.quantity).toNumber()).toBeCloseTo(441428.57, 2);
-    expect(quote.fillingSellingUnit.toNumber()).toBeCloseTo(5.42857, 5);
+    // 2026-12 オーナー規則: ①+②+③の原価合計 417,572.4 に対し販売価格基準で30%。
+    const margin = quote.gravureMargin!;
+    expect(margin.baseCostTotal.toString()).toBe("417572.4");
+    expect(margin.targetSalesTotal.toString()).toBe("596532");
     expect(quote.display).toMatchObject({
-      filmUnit: "200", filmAmount: "340000", fillingUnit: "8.9", fillingAmount: "267000",
-      copperColorUnit: "34496", copperAmount: "137984", subtotal: "744984",
+      filmUnit: "199.2", filmAmount: "338640", fillingUnit: "8.6", fillingAmount: "258000",
+      copperColorUnit: "34496", copperAmount: "137984", customAmount: "0", subtotal: "734624",
     });
+    expect(margin.salesTotal.toString()).toBe("596640");
+    expect(margin.actualMargin.times(100).toDecimalPlaces(3).toString()).toBe("30.013");
+    expect(margin.withinTolerance).toBe(true);
+    // 銅版は原価＋10%（上限なし）。
+    expect(quote.copperAmount.eq(D(result.copperPlateCost).times(COPPER_SELLING_MARKUP))).toBe(true);
     const profit = quote.subtotal.minus(result.costTotal);
-    expect(profit.toString()).toBe("201971.6");
-    expect(profit.div(quote.subtotal).times(100).toDecimalPlaces(2).toString()).toBe("27.11");
-    expect(profit.div(result.costTotal).times(100).toDecimalPlaces(2).toString()).toBe("37.19");
+    expect(profit.toString()).toBe("191611.6");
+    expect(profit.div(quote.subtotal).times(100).toDecimalPlaces(2).toString()).toBe("26.08");
+  });
+
+  it("keeps the gravure ①+②+③ margin within [target, target+0.1pt] across quantities and margins", () => {
+    for (const quantity of ["5000", "10000", "30000", "50000", "100000"]) {
+      const result = calculatePouchCost({
+        spec: {
+          sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers: 1,
+          fillingMethod: "hopper", fillingLanes: 4, isCustom: false, colorCount: 4,
+          bulkUnitPrice: "0", skuCount: 1,
+        },
+        quantity,
+        printingMethod: "gravure",
+        parameters: { productionSpeedPerMinute: "80" },
+        targetMargins: ["0.3"],
+      });
+      for (const target of ["0.25", "0.3", "0.35", "0.355", "0.4"]) {
+        const quote = calculateAutomaticQuotation(result, target)!;
+        const allocation = quote.gravureMargin!;
+        const cost = D(result.costComponents.variableProcessing).plus(result.costComponents.fixedLot).plus(result.costComponents.film);
+        const sales = D(quote.display.fillingAmount).plus(quote.display.filmAmount);
+        const actual = sales.minus(cost).div(sales);
+        expect(allocation.salesTotal.eq(sales)).toBe(true);
+        expect(actual.gte(target), `${quantity}/${target}`).toBe(true);
+        expect(actual.lte(D(target).plus(GRAVURE_MARGIN_TOLERANCE)), `${quantity}/${target}: ${actual}`).toBe(true);
+        expect(D(quote.display.filmUnit).decimalPlaces()).toBeLessThanOrEqual(1);
+        expect(D(quote.display.fillingUnit).decimalPlaces()).toBeLessThanOrEqual(1);
+        const filmUnit = D(quote.display.filmUnit);
+        expect(filmUnit.gte(Decimal.max(100, result.film.unitPrice))).toBe(true);
+        expect(filmUnit.lte(Decimal.max(200, D(result.film.unitPrice).toDecimalPlaces(1, Decimal.ROUND_UP)))).toBe(true);
+      }
+    }
+  });
+
+  it("allocates within tolerance when the film band forces the residual onto processing", () => {
+    const allocation = allocateGravureSales({
+      quantity: D(30000), margin: D("0.3"),
+      processingCostTotal: D("111409.4"), filmCostTotal: D("306163"),
+      filmOrderLength: D(1700), filmCostPerMeter: D("306163").div(1700),
+    });
+    expect(allocation.fillingUnit.toString()).toBe("8.6");
+    expect(allocation.filmMeterUnit.toString()).toBe("199.2");
+    expect(allocation.withinTolerance).toBe(true);
+    // 原価/mが200円を超えるときは原価以上に固定され、残額は加工側で吸収する。
+    const expensive = allocateGravureSales({
+      quantity: D(10000), margin: D("0.3"),
+      processingCostTotal: D(50000), filmCostTotal: D(250000),
+      filmOrderLength: D(1000), filmCostPerMeter: D(250),
+    });
+    expect(expensive.filmMeterUnit.toString()).toBe("250");
+    expect(expensive.salesTotal.gte(expensive.targetSalesTotal)).toBe(true);
+    expect(expensive.withinTolerance).toBe(true);
+  });
+
+  it("prices copper plates and custom charges at cost +10% without the old caps", () => {
+    const copper = calculateCopperQuotation({ copperPlateCostYen: "200000", copperColorCount: "4", quantity: "10000" })!;
+    // 旧規則では1色￥38,000上限だった。新規則は 200,000×1.1÷4 = 55,000。
+    expect(copper.copperColorUnit.toString()).toBe("55000");
+    expect(copper.copperAmount.toString()).toBe("220000");
+    expect(calculateCustomQuotationTotal("285400").toString()).toBe("313940");
+    expect(calculateCustomQuotationTotal("270000").toString()).toBe("297000");
+    expect(calculateCustomQuotationTotal("0").toString()).toBe("0");
   });
 
   it("prices connected filling at +20% (2連) and +80% (3連/4連) over the 1連 basis", () => {
@@ -219,7 +289,7 @@ describe("automatic quotation pricing", () => {
     expect(sold.display.filmAmount).toBe(supplied.display.filmAmount);
   });
 
-  it("outputs custom charges as a fixed quotation total independent of target margin", () => {
+  it("outputs custom charges at cost +10% independent of target margin", () => {
     const result = calculatePouchCost({
       spec: {
         sizeKey: "round-50x60" as const,
@@ -237,13 +307,14 @@ describe("automatic quotation pricing", () => {
       quantity: "10000",
       printingMethod: "gravure",
     });
-    expect(result.customCharge).toBe("270000");
+    expect(result.customCharge).toBe("285400");
 
     const quote = calculateAutomaticQuotation(result, "0.3")!;
-    expect(quote.customLotCost.toString()).toBe("270000");
-    expect(quote.customSaleTotal.toString()).toBe("300000");
-    expect(quote.display.customUnit).toBe("300000");
-    expect(quote.display.customAmount).toBe("300000");
+    expect(quote.customLotCost.toString()).toBe("285400");
+    expect(quote.customSaleTotal.toString()).toBe("313940");
+    expect(quote.display.customUnit).toBe("313940");
+    expect(quote.display.customAmount).toBe("313940");
+    expect(calculateAutomaticQuotation(result, "0.4")!.display.customAmount).toBe("313940");
     const copperPerPiece = quote.copperAmount.div(result.quantity);
     const customPerPiece = D(quote.display.customAmount).div(result.quantity);
     expect(Number(quote.display.pricePerPiece) - Number(quote.display.pouchPricePerPiece))

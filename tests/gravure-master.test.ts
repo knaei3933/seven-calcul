@@ -12,6 +12,7 @@ process.env.ADMIN_NAME = "Kanai Admin";
 const { calculatePouchCost } = await import("@/lib/calculation");
 const { canonicalize } = await import("@/lib/canonical-json");
 const { defaultGravureRollParameters, GRAVURE_ROLL_DEFAULTS_KRW } = await import("@/lib/gravure-roll");
+const { D } = await import("@/lib/decimal");
 const {
   createGravureKMasterRow,
   createGravureYMasterRow,
@@ -455,6 +456,14 @@ describe("gravure master foundation", () => {
       snapshotSha256: userPayload.pricingSnapshot.sha256,
       publicProjection: { ...publicProjection, publicProjectionHash: userPayload.returnedProjection.publicProjectionHash },
     });
+    const { calculateAutomaticQuotation } = await import("@/lib/quotation-pricing");
+    const expectedQuote = calculateAutomaticQuotation(userPayload.result, "0.35")!;
+    const totalsOf = (quote: typeof expectedQuote) => ({
+      pricePerPiece: quote.display.pricePerPiece,
+      subtotal: quote.display.subtotal,
+      tax: quote.display.tax,
+      grandTotal: quote.display.grandTotal,
+    });
     const quotation = {
       quotationNumber: "S7-SNAPSHOT-1",
       status: "draft",
@@ -471,10 +480,7 @@ describe("gravure master foundation", () => {
       filmOrderLengthM: "999",
       targetMargin: "0.35",
       taxRatePercent: "10",
-      pricePerPiece: "999",
-      subtotal: "999",
-      tax: "99",
-      grandTotal: "1098",
+      ...totalsOf(expectedQuote),
       deliveryDate: "",
       paymentTerms: "",
       notes: "",
@@ -504,8 +510,6 @@ describe("gravure master foundation", () => {
     const record = (await issued.json()).record;
     expect(record.resultHash).toBe(userPayload.result.audit.resultJsonSha256);
     expect(record.targetMargin).toBe("0.35");
-    const { calculateAutomaticQuotation } = await import("@/lib/quotation-pricing");
-    const expectedQuote = calculateAutomaticQuotation(userPayload.result, "0.35")!;
     expect(record.payload).toMatchObject({
       targetMargin: "0.35",
       fillingUnitDisplay: expectedQuote.display.fillingUnit,
@@ -525,6 +529,7 @@ describe("gravure master foundation", () => {
       ...quotation,
       quotationNumber: "S7-SNAPSHOT-KANAI-1",
       targetMargin: "0.25",
+      ...totalsOf(calculateAutomaticQuotation(adminPayload.result, "0.25")!),
       resultHash: adminPayload.result.audit.resultJsonSha256,
     };
     kanaiQuotation.payload = {
@@ -553,7 +558,37 @@ describe("gravure master foundation", () => {
     const unpricedRate = await quotationPost(quotationIssuanceRequest({
       ...quotation, quotationNumber: "S7-OTHER-RATE-1", targetMargin: "0.33",
     }, userSession.token));
-    expect(unpricedRate.status).toBe(400);
+    // L-1: 再計算していない利益率は専用のエラーコードと案内で拒否する。
+    expect(unpricedRate.status).toBe(409);
+    await expect(unpricedRate.json()).resolves.toMatchObject({
+      error: "target_margin_not_calculated",
+      message: expect.stringContaining("再計算"),
+    });
+
+    // M-1: クライアントの販売ラインが利益率・原価スナップショットからの再計算と違えば発行しない。
+    const tamperedLines = await quotationPost(quotationIssuanceRequest({
+      ...quotation,
+      quotationNumber: "S7-TAMPERED-LINES-1",
+      payload: {
+        ...quotation.payload,
+        fillingUnitDisplay: D(expectedQuote.display.fillingUnit).minus("0.5").toString(),
+        filmUnitDisplay: expectedQuote.display.filmUnit,
+      },
+    }, userSession.token));
+    expect(tamperedLines.status).toBe(409);
+    await expect(tamperedLines.json()).resolves.toMatchObject({
+      error: "sales_lines_mismatch",
+      fields: ["fillingUnitDisplay"],
+    });
+    const tamperedTotal = await quotationPost(quotationIssuanceRequest({
+      ...quotation,
+      quotationNumber: "S7-TAMPERED-TOTAL-1",
+      subtotal: D(expectedQuote.display.subtotal).minus(1000).toString(),
+    }, userSession.token));
+    expect(tamperedTotal.status).toBe(409);
+    await expect(tamperedTotal.json()).resolves.toMatchObject({ error: "sales_lines_mismatch", fields: ["subtotal"] });
+    expect(await getQuotationByNumber("S7-TAMPERED-LINES-1")).toBeNull();
+    expect(await getQuotationByNumber("S7-TAMPERED-TOTAL-1")).toBeNull();
 
     await expect(verifyGravureSnapshotIssuance({
       snapshotId: userPayload.pricingSnapshot.id,
@@ -570,7 +605,7 @@ describe("gravure master foundation", () => {
     };
     const oldBypassResponse = await quotationPost(quotationIssuanceRequest(oldBypass, userSession.token));
     expect(oldBypassResponse.status).toBe(400);
-    await expect(oldBypassResponse.json()).resolves.toEqual({ error: "pricing_snapshot_required" });
+    await expect(oldBypassResponse.json()).resolves.toMatchObject({ error: "pricing_snapshot_required" });
 
     const tampered: Record<string, unknown> = { ...quotation, quotationNumber: "S7-SNAPSHOT-2" };
     const tamperedProjection = { ...publicProjection, quantity: "1" };

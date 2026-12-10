@@ -418,8 +418,9 @@ describe("quotation history analysis", () => {
       },
     });
 
+    // ⑤カスタム費用は原価＋10%（目標利益率とは独立）: 30,000×1.1=33,000円、2型で1型16,500円。
     expect(analysis.customQuantity.toNumber()).toBe(2);
-    expect(analysis.customUnit.toNumber()).toBe(25000);
-    expect(analysis.customAmount.toNumber()).toBe(50000);
+    expect(analysis.customUnit.toNumber()).toBe(16500);
+    expect(analysis.customAmount.toNumber()).toBe(33000);
   });
 });

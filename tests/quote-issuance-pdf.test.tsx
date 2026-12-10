@@ -161,6 +161,67 @@ describe("quotation issuance canonical PDF", () => {
     }
   });
 
+  it("blocks gravure issuance when lines differ from the automatic ①+②+③ pricing and can reset them (M-1)", async () => {
+    const result = calculatePouchCost({
+      spec: {
+        sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers: 1,
+        fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
+        bulkUnitPrice: "0", skuCount: 1,
+      },
+      quantity: "30000",
+      printingMethod: "gravure",
+      parameters: { productionSpeedPerMinute: "80" },
+      targetMargins: ["0.3"],
+    });
+    const quote = calculateAutomaticQuotation(result, "0.3")!;
+    const draft = buildQuotationDraft(result, {
+      quotationNumber: "", sourceHash: result.audit.resultJsonSha256, resultHash: result.audit.resultJsonSha256,
+      widthMm: "60", lengthMm: "80", connected: "1", skuNames: ["テスト製品"], targetMargin: "0.3",
+      printingMethod: "gravure", filmComposition: "PET12+AL7+PET12+LLDPE50μ", parameters: defaultParameters,
+      lossRate: defaultParameters.lossRate, bulkUnitPrice: "0", webWidthMm: 556, lanes: 4, pitchMm: "86",
+      pitchAddMm: "6", prodMultiplier: 6, colorCount: 4,
+    });
+    sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify({
+      ...draft,
+      quotationNumber: "",
+      revisionOf: "S7-OLDRULE",
+      // 旧ルールで保存された単価（新ルールの自動計算とは異なる）。
+      fillingUnitDisplay: "8.9",
+      filmUnitDisplay: "200",
+      pricingSnapshot: {
+        id: "test-snapshot", sha256: "a".repeat(64), publicProjectionHash: "b".repeat(64),
+        publicProjection: { printingMethod: "gravure", quantity: result.quantity },
+      },
+    }));
+    const user = userEvent.setup();
+    render(<QuotePage />);
+    await user.click(screen.getByTestId("fill-test-data"));
+    await waitFor(() => expect(screen.getByTestId("gravure-edited-warning")).toBeVisible());
+    expect(screen.getByTestId("gravure-edited-warning")).toHaveTextContent("充填・加工単価");
+    expect(screen.getByTestId("save-history")).toBeDisabled();
+
+    await user.click(screen.getByTestId("reset-automatic-pricing"));
+    await waitFor(() => expect(screen.queryByTestId("gravure-edited-warning")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId("save-history")).toBeEnabled());
+    expect(screen.getByTestId("filling-unit-price")).toHaveTextContent(formatCurrency(quote.display.fillingUnit, 1));
+    // 実際の①+②+③利益率を画面（PDF外）に表示する: (596,640−417,572.4)÷596,640 = 30.01%。
+    expect(screen.getByTestId("gravure-actual-margin")).toHaveTextContent("実利益率 30.01%");
+    expect(screen.getByTestId("gravure-actual-margin")).toHaveTextContent("目標 30%");
+  });
+
+  it("shows the stale warning during a revision when the simulator changed (L-2)", async () => {
+    sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "input-changed");
+    sessionStorage.setItem("pouch-active-quotation-revision-v1", JSON.stringify({ form: { targetMargin: "0.3" } }));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("stale-quote-warning")).toHaveTextContent("修正発行中にシミュレーターの条件が変わりました"));
+  });
+
+  it("explains that a changed gravure margin needs recalculation before quoting (L-1)", async () => {
+    sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "margin-not-recalculated");
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("stale-quote-warning")).toHaveTextContent("選択したプランを再計算"));
+  });
+
   it("sends and reports success only from one atomic multipart issuance request", async () => {
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const target = String(url);

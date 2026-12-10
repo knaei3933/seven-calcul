@@ -15,7 +15,7 @@ import {
   SIMULATOR_STALE_STATUS_KEY,
 } from "@/lib/quotation-shared";
 import { sizeMaster } from "@/lib/constants";
-import { BULK_SELLING_MARKUP, calculateCopperQuotation, clampGravureFilmMeterUnit, COPPER_QUOTE_UNIT_MAX_YEN, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE, CUSTOM_QUOTE_TOTAL_YEN } from "@/lib/quotation-pricing";
+import { allocateGravureSales, BULK_SELLING_MARKUP, calculateCopperQuotation, calculateCustomQuotationTotal, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE } from "@/lib/quotation-pricing";
 import { shortIssuerContactName } from "@/lib/issuer-contact";
 import { fileNameFromContentDisposition } from "@/lib/content-disposition";
 import {
@@ -614,6 +614,9 @@ export default function PrintableQuotationPage({
   const [saveError, setSaveError] = useState("");
   const [issueSuccessMessage, setIssueSuccessMessage] = useState("");
   const [quoteDraftStale, setQuoteDraftStale] = useState(false);
+  const [quoteDraftStaleReason, setQuoteDraftStaleReason] = useState("");
+  // 修正発行中にシミュレーター条件が変わった場合も警告を表示する（発行はブロックしない）。
+  const [revisionSimulatorChanged, setRevisionSimulatorChanged] = useState(false);
   const [selectedCandidateShortage, setSelectedCandidateShortage] = useState(false);
   const [purchaseOrder, setPurchaseOrder] = useState<PurchaseOrderSnapshot | null>(null);
   const [calculationChecklistSnapshot, setCalculationChecklistSnapshot] = useState<CalculationChecklistSnapshot | null>(null);
@@ -939,8 +942,13 @@ export default function PrintableQuotationPage({
     try {
       const restoreRaw = sessionStorage.getItem(QUOTATION_RESTORE_KEY);
       const activeRevisionRaw = restoreRaw ? null : sessionStorage.getItem(ACTIVE_REVISION_KEY);
+      const simulatorStaleStatus = sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY) ?? "";
+      // 履歴からの新しい修正発行は保存済みの条件から始めるため、以前のstale状態を引き継がない。
+      if (restoreRaw) sessionStorage.removeItem(SIMULATOR_STALE_STATUS_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorageはSSR後にしか読めない意図的な復元処理です。
-      setQuoteDraftStale(!restoreRaw && !activeRevisionRaw && Boolean(sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY)));
+      setQuoteDraftStale(!restoreRaw && !activeRevisionRaw && Boolean(simulatorStaleStatus));
+      setQuoteDraftStaleReason(simulatorStaleStatus);
+      setRevisionSimulatorChanged(!restoreRaw && Boolean(activeRevisionRaw) && Boolean(simulatorStaleStatus));
       if (activeRevisionRaw) {
         const active = JSON.parse(activeRevisionRaw) as {
           form?: Partial<QuoteForm>;
@@ -1430,7 +1438,27 @@ export default function PrintableQuotationPage({
     const quantity = parsedQuantity;
     const margin = parsedTargetMargin;
     const taxRate = parsedTaxRatePercent.div(100);
-    const fillingSellingUnit = (parsedPricingFillingCost ?? parsedFillingCost).div(D(1).minus(parsedTargetMargin ?? D(0)));
+    // グラビアは ①+②+③ の原価合計に目標利益率を適用する（シミュレーター・サーバーと同じ配分関数）。
+    const gravureAllocation = form.printingMethod === "gravure" ? (() => {
+      const processingCostTotal = calculationChecklistSnapshot
+        && parseDecimal(calculationChecklistSnapshot.variableProcessingTotal)
+        && parseDecimal(calculationChecklistSnapshot.fixedLotCost)
+        ? D(calculationChecklistSnapshot.variableProcessingTotal).plus(calculationChecklistSnapshot.fixedLotCost)
+        : (parsedPricingFillingCost ?? parsedFillingCost).times(quantity);
+      const filmCostTotal = parseDecimal(calculationChecklistSnapshot?.film?.filmTotal)
+        ?? (parseDecimal(form.calculationFilmTotal)?.gt(0) ? D(form.calculationFilmTotal) : parsedFilmCost.times(quantity));
+      return allocateGravureSales({
+        quantity,
+        margin,
+        processingCostTotal,
+        filmCostTotal,
+        filmOrderLength: parsedFilmOrderLength,
+        filmCostPerMeter: gravureFilmCostPerMeter,
+      });
+    })() : null;
+    const fillingSellingUnit = gravureAllocation
+      ? gravureAllocation.processingCostTotal.div(quantity).div(D(1).minus(margin))
+      : (parsedPricingFillingCost ?? parsedFillingCost).div(D(1).minus(parsedTargetMargin ?? D(0)));
     const bulkUsage = parseDecimal(calculationChecklistSnapshot?.bulkUsageMl ?? "0") ?? D(0);
     const bulkSellingTotal = parsedBulkCost.times(quantity).times(BULK_SELLING_MARKUP);
     const bulkSellingUnit = bulkUsage.gt(0) ? bulkSellingTotal.div(bulkUsage) : D(0);
@@ -1441,9 +1469,10 @@ export default function PrintableQuotationPage({
       quantity,
     });
     const copperSellingUnit = copperQuote?.copperSellingUnit ?? D(0);
-    const filmSellingUnit = parsedFilmCost.div(D(1).minus(parsedTargetMargin ?? D(0)));
-    const hasCustomLot = parsedCustomLotCost.gt(0);
-    const customSaleTotal = hasCustomLot ? CUSTOM_QUOTE_TOTAL_YEN : D(0);
+    const filmSellingUnit = gravureAllocation
+      ? gravureAllocation.filmCostTotal.div(quantity).div(D(1).minus(margin))
+      : parsedFilmCost.div(D(1).minus(parsedTargetMargin ?? D(0)));
+    const customSaleTotal = calculateCustomQuotationTotal(parsedCustomLotCost);
     const customSellingUnit = parsedCustomQuantity.gt(0) ? customSaleTotal.div(parsedCustomQuantity) : D(0);
     const customSalePerPiece = customSaleTotal.div(quantity);
     const setupQuantity = parsedSetupQuantity && parsedSetupQuantity.gt(0)
@@ -1471,6 +1500,7 @@ export default function PrintableQuotationPage({
     const tax = subtotal.times(taxRate).toDecimalPlaces(0);
     return {
       quantity,
+      gravureAllocation,
       fillingSellingUnit,
       copperSellingUnit,
       filmSellingUnit,
@@ -1530,8 +1560,15 @@ export default function PrintableQuotationPage({
     const isGravure = form.printingMethod === "gravure";
     let fillingUnit: Decimal;
     let filmMeterUnit: Decimal;
-    if (isGravure) {
-      // グラビアの客提示フィルムm単価は基本100〜200円の帯に制限する。
+    const gravureAutomatic = isGravure && totals.gravureAllocation
+      && !parseDecimal(form.filmUnitDisplay)
+      && !parseDecimal(form.fillingUnitDisplay)
+      && !parseDecimal(form.pricePerPieceDisplay);
+    if (gravureAutomatic && totals.gravureAllocation) {
+      filmMeterUnit = totals.gravureAllocation.filmMeterUnit;
+      fillingUnit = totals.gravureAllocation.fillingUnit;
+    } else if (isGravure) {
+      // 手入力時: グラビアの客提示フィルムm単価は基本100〜200円の帯に制限する。
       // ただしマスター原価が200円/mを超える場合は原価未満にしない。
       const provisionalFillingAmount = totals.fillingSellingUnit.times(totals.quantity);
       const residualFilmAmount = Decimal.max(
@@ -1611,6 +1648,54 @@ export default function PrintableQuotationPage({
       grandTotal: grandTotal.toString(),
     };
   })();
+
+  // M-1: グラビア（価格スナップショット付き）はサーバーが自動計算値と照合する。
+  // 手入力で単価・金額を変えた場合は発行前に知らせ、自動計算へ戻せるようにする。
+  const gravureMargin = totals?.gravureAllocation ?? null;
+  const gravureEditedFields = (() => {
+    if (!gravureMargin || !shownTotals || !form.pricingSnapshotJson) return [];
+    const lines = D(gravureMargin.fillingAmount)
+      .plus(gravureMargin.filmAmount)
+      .plus(totals!.copperAmount)
+      .plus(totals!.customSaleTotal)
+      .plus(totals!.bulkSellingTotal)
+      .plus(totals!.setupSaleTotal);
+    const expected: [string, Decimal, string][] = [
+      ["充填・加工単価", gravureMargin.fillingUnit, shownTotals.fillingUnit],
+      ["充填・加工金額", gravureMargin.fillingAmount, shownTotals.fillingAmount],
+      ["フィルムm単価", gravureMargin.filmMeterUnit, shownTotals.filmUnit],
+      ["フィルム金額", gravureMargin.filmAmount, shownTotals.filmAmount],
+      ["銅版金額", totals!.copperAmount, shownTotals.copperAmount],
+      ["カスタム金額", totals!.customSaleTotal, shownTotals.customAmount],
+      ["バルク金額", totals!.bulkSellingTotal, shownTotals.bulkAmount],
+      ["セットアップ金額", totals!.setupSaleTotal, shownTotals.setupAmount],
+      ["小計", lines, shownTotals.subtotal],
+    ];
+    const edited = expected.filter(([, value, shown]) => !(parseDecimal(shown)?.eq(value) ?? false)).map(([label]) => label);
+    if (shownTotals.adjustment !== "-" && !(parseDecimal(shownTotals.adjustment)?.eq(0) ?? false)) edited.push("端数調整");
+    return edited;
+  })();
+  const gravureIssueBlocked = gravureEditedFields.length > 0;
+  const resetToAutomaticPricing = () => applyPatch({
+    pricePerPieceDisplay: "",
+    fillingUnitDisplay: "",
+    fillingAmountDisplay: "",
+    bulkUnitDisplay: "",
+    bulkAmountDisplay: "",
+    setupUnitDisplay: "",
+    setupAmountDisplay: "",
+    filmUnitDisplay: "",
+    filmPouchUnitDisplay: "",
+    filmAmountDisplay: "",
+    copperUnitDisplay: "",
+    copperAmountDisplay: "",
+    customUnitDisplay: "",
+    customAmountDisplay: "",
+    adjustmentDisplay: "",
+    subtotalDisplay: "",
+    taxDisplay: "",
+    grandTotalDisplay: "",
+  });
 
   const selectedSascheCandidate = (calculationChecklistSnapshot?.sascheCandidates ?? [])
     .find((candidate) => candidate.id === form.sascheCandidateId) ?? null;
@@ -1899,8 +1984,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.copperUnit ?? "0", undefined, 2));
       return;
     }
-    const cappedUnit = Decimal.min(unit, COPPER_QUOTE_UNIT_MAX_YEN);
-    const copperAmount = cappedUnit.times(quantity);
+    const copperAmount = unit.times(quantity);
     applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), copperAmount, D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount));
   };
 
@@ -2096,7 +2180,7 @@ export default function PrintableQuotationPage({
             </div>
             <div className="toolbar-actions no-print">
               <button className="button secondary" type="button" onClick={() => { sessionStorage.removeItem(ACTIVE_REVISION_KEY); router.push("/"); }}>シミュレーターから取込</button>
-              <button className="btn-issue" type="button" data-testid="save-history" disabled={issueButtonDisabled} onClick={() => void saveToHistory()}>
+              <button className="btn-issue" type="button" data-testid="save-history" disabled={issueButtonDisabled || gravureIssueBlocked} onClick={() => void saveToHistory()}>
                 {saving ? "発行中..." : savedAt ? `発行済 ${savedAt}` : "見積書を発行"}
               </button>
               <button
@@ -2108,14 +2192,32 @@ export default function PrintableQuotationPage({
               >
                 {pdfDownloading ? "出力中..." : "PDF出力（A4）"}
               </button>
-              <button className="button secondary" type="button" disabled={linkedQuoteActionsDisabled || checklistOpening} title="現在の見積内容を保存し、計算確認チェックリストを開きます" data-testid="open-checklist" onClick={() => void openChecklist()}>
+              <button className="button secondary" type="button" disabled={linkedQuoteActionsDisabled || checklistOpening || gravureIssueBlocked} title="現在の見積内容を保存し、計算確認チェックリストを開きます" data-testid="open-checklist" onClick={() => void openChecklist()}>
                 {checklistOpening ? "作成中..." : "計算確認チェックリスト"}
               </button>
             </div>
           </div>
           <div className="quote-header-meta">
             {quoteDraftStale ? (
-              <p className="header-alert" role="alert" data-testid="stale-quote-warning">この見積書は古くなっています。シミュレーターの条件が変わったため、再計算してください。</p>
+              <p className="header-alert" role="alert" data-testid="stale-quote-warning">
+                {quoteDraftStaleReason === "margin-not-recalculated"
+                  ? "目標利益率を変更したあと、まだ再計算していません。シミュレーターで「選択したプランを再計算」を実行してから見積書を作成してください。"
+                  : "この見積書は古くなっています。シミュレーターの条件が変わったため、再計算してください。"}
+              </p>
+            ) : null}
+            {revisionSimulatorChanged ? (
+              <p className="header-alert" role="alert" data-testid="stale-quote-warning">修正発行中にシミュレーターの条件が変わりました。この見積書は保存済みの条件のままです。新しい条件で発行する場合は「シミュレーターから取込」を使ってください。</p>
+            ) : null}
+            {gravureIssueBlocked ? (
+              <p className="header-alert" role="alert" data-testid="gravure-edited-warning">
+                グラビア見積は自動計算した単価・金額でのみ発行できます（変更あり: {gravureEditedFields.join("、")}）。
+                <button className="button secondary" type="button" data-testid="reset-automatic-pricing" onClick={resetToAutomaticPricing}>自動計算に戻す</button>
+              </p>
+            ) : null}
+            {gravureMargin ? (
+              <p className="header-note" data-testid="gravure-actual-margin">
+                ①加工費＋②段取り・清掃費＋③フィルムの実利益率 {gravureMargin.actualMargin.times(100).toDecimalPlaces(2).toString()}%（目標 {D(form.targetMargin).times(100).toDecimalPlaces(2).toString()}%、原価 {formatCurrency(gravureMargin.baseCostTotal.toString(), 1)} ／ 販売 {formatCurrency(gravureMargin.salesTotal.toString(), 0)}）
+              </p>
             ) : null}
             {selectedCandidateShortage ? (
               <p className="header-alert" role="alert" data-testid="shortage-quote-warning">数量調整プランが選択されています。元の発注数が必要な場合は「元の数量へ戻る」を実行してください。</p>
@@ -2693,7 +2795,7 @@ export default function PrintableQuotationPage({
           </ol>
 
 	          <p className={`calc-mode ${isPriceOverride ? "override" : "auto"}`}>
-            {isPriceOverride ? "現在：保存・編集された見積単価" : "現在：自動計算（銅版は原価に10%加算・上限あり。全体の実利益率は目標利益率と異なる場合があります）"}
+            {isPriceOverride ? "現在：保存・編集された見積単価" : "現在：自動計算（グラビアは①加工費＋②段取り・清掃費＋③フィルムの原価合計に目標利益率、銅版・カスタムは原価＋10%）"}
           </p>
         </div>
       </details>

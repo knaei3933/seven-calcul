@@ -7,6 +7,7 @@ import { calculatePouchCost, type CostResult } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
 import { defaultGravureRollParameters } from "@/lib/gravure-roll";
 import { QUOTATION_DRAFT_KEY } from "@/lib/quotation-draft";
+import { SIMULATOR_STALE_STATUS_KEY } from "@/lib/quotation-shared";
 import type { PouchSpec } from "@/lib/types";
 import type { PrintCandidate } from "@/lib/print-recommendation";
 
@@ -161,8 +162,15 @@ describe("quotation UI", () => {
     await user.click(screen.getByLabelText("利益率 カスタム"));
     await user.clear(screen.getByLabelText("カスタム利益率 (%)"));
     await user.type(screen.getByLabelText("カスタム利益率 (%)"), percent);
+    if (percent === "35") {
+      // L-1: 再計算前の利益率では見積ドラフトを作らず、見積画面に再計算の案内を出す。
+      await waitFor(() => expect(sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY)).toBe("margin-not-recalculated"));
+      expect(sessionStorage.getItem(QUOTATION_DRAFT_KEY)).toBeNull();
+    }
     await user.click(screen.getByTestId("calculate-desktop"));
     await waitFor(assertCustomQuote);
+    expect(sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY)).toBeNull();
+    expect(screen.getByTestId("gravure-base-margin")).toHaveTextContent("実利益率");
     expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({
       printingMethod: "digital",
       selectedCandidateId: expect.stringMatching(/^Y-/),

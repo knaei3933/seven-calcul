@@ -1148,8 +1148,9 @@ export default function QuotationPage({
             });
           }
           if (saved.parameters) setParameters((old) => ({ ...old, ...saved.parameters }));
-          if (saved.parameters?.customPouchCharge === "400000" || saved.parameters?.customPouchCharge === "220000") {
-            setParameters((old) => ({ ...old, customPouchCharge: "270000" }));
+          // 旧既定値で保存されたセッションは現行の既定値（2026-12: ￥285,400）へ置き換える。
+          if (["400000", "220000", "270000"].includes(saved.parameters?.customPouchCharge ?? "")) {
+            setParameters((old) => ({ ...old, customPouchCharge: defaultParameters.customPouchCharge }));
           }
           if (saved.gravureParameters) setGravureParameters(normalizeGravureParameters(saved.gravureParameters));
           if (saved.machineBreakdown) setMachineBreakdown((old) => ({ ...old, ...saved.machineBreakdown }));
@@ -2077,6 +2078,16 @@ export default function QuotationPage({
 
   useEffect(() => {
     if (!serverResult || !quotationDraftResult) return;
+    // L-1: グラビアは目標利益率ごとのサーバー計算（スナップショット）がないと発行できない。
+    // 再計算前の利益率で見積ドラフトを作らず、見積画面に再計算の案内を出す。
+    if (
+      quotationDraftResult.printingMethod === "gravure"
+      && !quotationDraftResult.sellingPrices.some(({ margin }) => marginValid && D(margin).eq(D(effectiveMargin)))
+    ) {
+      sessionStorage.removeItem(QUOTATION_DRAFT_KEY);
+      sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "margin-not-recalculated");
+      return;
+    }
     const draftSkus = form.skus.map((sku, index) => {
       const quantity = D(selectedRecommendation?.adjustedSkuQuantities[index] ?? sku.quantity);
       const requiredLengthM = calculateRequiredProductionLength(effectiveSize, quantity, parameters.lossRate, Number(form.connected));
@@ -2142,7 +2153,10 @@ export default function QuotationPage({
   useEffect(() => {
     if (!serverResult || !staleResult) return;
     sessionStorage.removeItem(QUOTATION_DRAFT_KEY);
-    sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "input-changed");
+    // 利益率だけ未再計算の場合は、より具体的な案内（margin-not-recalculated）を残す。
+    if (sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY) !== "margin-not-recalculated") {
+      sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "input-changed");
+    }
   }, [serverResult, staleResult]);
 
 
@@ -3140,7 +3154,7 @@ export default function QuotationPage({
                     <p>カスタム費用＝{form.custom ? formatCurrency(displayAmount(parameters.customPouchCharge)) : "0"}（カスタム区分時のみ）</p>
                     <p>総原価＝フィルム＋バルク＋変動加工＋ロット固定＋カスタム＋銅版</p>
                     <p>参考販売単価（原価シミュレーター表）＝総原価/枚÷(1−利益率)</p>
-                    <p>見積書単価＝フィルム＋金型は各原価/枚÷(1−利益率)、充填・加工は「1連基準の加工原価×連結室数×(1＋連結加算率)」÷(1−利益率)（連結加算率：2連20%・3連/4連80%）、バルクは当社販売時のみ「バルク原価×1.4」を別ラインで表示（客給時は非表示）、銅版費は「新規銅版費合計×1.10÷色数」を色単価にします（1色上限¥38,000）</p>
+                    <p>見積書単価＝フィルム＋金型は各原価/枚÷(1−利益率)、充填・加工は「1連基準の加工原価×連結室数×(1＋連結加算率)」÷(1−利益率)（連結加算率：2連20%・3連/4連80%）、バルクは当社販売時のみ「バルク原価×1.4」を別ラインで表示（客給時は非表示）、銅版費は「新規銅版費合計×1.10÷色数」を色単価にします（上限なし）。カスタム費用は原価×1.10です。グラビアは①加工費＋②段取り・清掃費＋③フィルムの原価合計に対して目標利益率（販売価格基準）を適用します</p>
                   </div>
                   <div className="formula-group">
                     <h4>フィルム費用</h4>
@@ -3198,7 +3212,10 @@ export default function QuotationPage({
                 </div>
                 <div><dt>数量</dt><dd>{formatNumber(resultShown?.quantity ?? form.quantity)} 枚</dd></div>
                 <div><dt>目標利益率（価格計算用）</dt><dd>{marginValid ? `${formatNumber(D(effectiveMargin).times(100).toString(), 2)}%` : "-"}</dd></div>
-                <div><dt>見積上の実利益率（税抜）</dt><dd>{actualMarginPercent ? `${formatNumber(actualMarginPercent.toString(), 2)}%` : "-"}</dd></div>
+                {quotationPreview?.gravureMargin ? (
+                  <div data-testid="gravure-base-margin"><dt>①加工費＋②段取り・清掃費＋③フィルムの実利益率</dt><dd>{`${formatNumber(quotationPreview.gravureMargin.actualMargin.times(100).toDecimalPlaces(3).toString(), 3)}%`}<span className="help">（原価 {formatCurrency(quotationPreview.gravureMargin.baseCostTotal.toString(), 1)} ／ 販売 {formatCurrency(quotationPreview.gravureMargin.salesTotal.toString(), 0)}。目標以上・目標＋0.1%p以内に調整）</span></dd></div>
+                ) : null}
+                <div><dt>見積上の実利益率（税抜・全項目）</dt><dd>{actualMarginPercent ? `${formatNumber(actualMarginPercent.toString(), 2)}%` : "-"}</dd></div>
                 <div>
                   <dt>販売単価</dt>
                   <dd>
@@ -3216,7 +3233,9 @@ export default function QuotationPage({
               </dl>
               {quotationPreview && resultShown ? (
                 <p className="help" data-testid="connected-filling-surcharge">
-                  充填・加工単価（バルク除く）：1連基準加工原価 {formatCurrency(resultShown.singleConnectedProcessingCostPerPiece, 2)} /枚 × {form.connected}連（室数）に連結加算 {formatNumber(Number(resultShown.connectedFillingSurchargeRate) * 100, 0)}% を反映し、÷ (1−目標利益率) ＝ 配分前 {formatCurrency(quotationPreview.fillingSellingUnit.toString(), 2)} /枚。{D(resultShown.costPerPieceComponents.bulk).gt(0) ? `バルクは別ライン：使用量 ${formatNumber(quotationPreview.bulkUsage.toString())}g × 原価 ＝ ${formatCurrency(resultShown.bulkCost)}円、これに1.4を乗じて表示単価 ${formatCurrency(quotationPreview.display.bulkUnit, 1)}円/g` : "バルク単価が0円（貴社支給）のためバルクラインは表示しません"}。{resultPrintingMethod === "digital" ? "デジタルはフィルムm単価（380〜480円/mの帯）を先に確定し、充填・加工とフィルムの目標合計の残額を充填・加工へ配分します" : "グラビアはフィルムm単価を基本100〜200円/mの帯に制限し（原価未満にはしません）、帯による差額を追加の利益率なしで充填・加工へ振り替えます。銅版は原価に10%加算（上限あり）で別計算します"}。適用単価 {formatCurrency(quotationPreview.display.fillingUnit, 1)} /枚（小数第1位へ切り上げ）。実利益率は（税抜見積額−総原価）÷ 税抜見積額です。
+                  {resultPrintingMethod === "gravure"
+                    ? <>充填・加工単価（バルク除く）：①加工費＋②段取り・清掃費の原価 {formatCurrency(quotationPreview.pricingFillingCostPerPiece.toString(), 2)} /枚 ÷ (1−目標利益率) ＝ 配分前 {formatCurrency(quotationPreview.fillingSellingUnit.toString(), 2)} /枚（グラビアは連結加算率を使いません）。</>
+                    : <>充填・加工単価（バルク除く）：1連基準加工原価 {formatCurrency(resultShown.singleConnectedProcessingCostPerPiece, 2)} /枚 × {form.connected}連（室数）に連結加算 {formatNumber(Number(resultShown.connectedFillingSurchargeRate) * 100, 0)}% を反映し、÷ (1−目標利益率) ＝ 配分前 {formatCurrency(quotationPreview.fillingSellingUnit.toString(), 2)} /枚。</>}{D(resultShown.costPerPieceComponents.bulk).gt(0) ? `バルクは別ライン：使用量 ${formatNumber(quotationPreview.bulkUsage.toString())}g × 原価 ＝ ${formatCurrency(resultShown.bulkCost)}円、これに1.4を乗じて表示単価 ${formatCurrency(quotationPreview.display.bulkUnit, 1)}円/g` : "バルク単価が0円（貴社支給）のためバルクラインは表示しません"}。{resultPrintingMethod === "digital" ? "デジタルはフィルムm単価（380〜480円/mの帯）を先に確定し、充填・加工とフィルムの目標合計の残額を充填・加工へ配分します" : "グラビアは①加工費＋②段取り・清掃費＋③フィルムの原価合計 ÷ (1−目標利益率) を目標額とし、フィルムm単価を基本100〜200円/mの帯（原価未満にはしません）・0.1円刻みに収め、残りを充填・加工へ配分します。実利益率は目標以上・目標＋0.1%p以内になるよう単価の組み合わせを選びます。銅版・カスタムは原価に10%加算（上限なし）で別計算します"}。適用単価 {formatCurrency(quotationPreview.display.fillingUnit, 1)} /枚（小数第1位へ切り上げ）。実利益率は（税抜見積額−総原価）÷ 税抜見積額です。
                 </p>
               ) : null}
               <div className="quote-total"><span>参考税抜金額</span><span data-testid="customer-total">{quotationPreview ? formatCurrency(quotationPreview.subtotal.toString(), 0) : "-"}</span></div>

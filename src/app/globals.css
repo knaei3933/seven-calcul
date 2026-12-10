@@ -2964,6 +2964,8 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
 .quote-header-meta { padding: 5px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 3px; }
 .issue-missing { margin: 0; font-size: 12px; color: #b45309; font-weight: 600; }
 .header-alert { margin: 0; font-size: 12px; color: #b91c1c; }
+.header-note { margin: 0; font-size: 12px; color: #334155; }
+.header-alert .button { margin-left: 8px; padding: 2px 8px; font-size: 12px; }
 .issue-success { margin: 0; font-size: 12px; color: #15803d; font-weight: 600; }
 .issue-success .button { margin-left: 8px; }
 .quote-header .error { margin: 0; font-size: 12px; color: #dc2626; }

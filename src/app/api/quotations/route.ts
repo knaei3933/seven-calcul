@@ -279,24 +279,99 @@ function applyPersistedLegacyIssuance(input: QuotationRecordInput, existing: Quo
   input.payload = { ...persisted, ...preserved };
 }
 
+type SnapshotIssuanceOutcome =
+  | { kind: "issued" }
+  | { kind: "not_applicable" }
+  | { kind: "rejected"; status: number; error: string; message: string; fields?: string[] };
+
+const SALES_LINE_FIELDS = [
+  ["fillingUnitDisplay", "fillingUnit"],
+  ["fillingAmountDisplay", "fillingAmount"],
+  ["bulkUnitDisplay", "bulkUnit"],
+  ["bulkAmountDisplay", "bulkAmount"],
+  ["setupUnitDisplay", "setupUnit"],
+  ["setupAmountDisplay", "setupAmount"],
+  ["copperUnitDisplay", "copperColorUnit"],
+  ["copperAmountDisplay", "copperAmount"],
+  ["customUnitDisplay", "customUnit"],
+  ["customAmountDisplay", "customAmount"],
+  ["filmUnitDisplay", "filmUnit"],
+  ["filmPouchUnitDisplay", "filmPouchUnit"],
+  ["filmAmountDisplay", "filmAmount"],
+] as const;
+
+/**
+ * Compares the client-submitted gravure sales lines and totals with the server
+ * recalculation from the verified snapshot and target margin. Returns the
+ * mismatching field names (empty when every submitted value matches).
+ * Missing fields are not mismatches: the server value is stored for them.
+ */
+function mismatchedSalesFields(
+  input: QuotationRecordInput,
+  display: NonNullable<ReturnType<typeof calculateAutomaticQuotation>>["display"],
+): string[] {
+  const submitted = input.payload as Record<string, unknown>;
+  const mismatched: string[] = [];
+  const compare = (field: string, raw: unknown, expected: string) => {
+    if (raw === undefined || raw === null || raw === "") return;
+    const value = parseDecimal(raw);
+    if (!value || !value.eq(D(expected))) mismatched.push(field);
+  };
+  for (const [field, key] of SALES_LINE_FIELDS) compare(field, submitted[field], display[key]);
+  compare("copperColorCount", submitted.copperColorCount, display.copperColorCount);
+  compare("pricePerPieceDisplay", submitted.pricePerPieceDisplay, display.pricePerPiece);
+  compare("subtotalDisplay", submitted.subtotalDisplay, display.subtotal);
+  compare("taxDisplay", submitted.taxDisplay, display.tax);
+  compare("grandTotalDisplay", submitted.grandTotalDisplay, display.grandTotal);
+  compare("pricePerPiece", input.pricePerPiece, display.pricePerPiece);
+  compare("subtotal", input.subtotal, display.subtotal);
+  compare("tax", input.tax, display.tax);
+  compare("grandTotal", input.grandTotal, display.grandTotal);
+  const adjustment = submitted.adjustmentDisplay;
+  if (adjustment !== undefined && adjustment !== null && adjustment !== "" && adjustment !== "-") {
+    const value = parseDecimal(adjustment);
+    if (!value || !value.eq(0)) mismatched.push("adjustmentDisplay");
+  }
+  return mismatched;
+}
+
 async function applySnapshotAuthoritativeIssuance(
   input: QuotationRecordInput,
-): Promise<boolean> {
+): Promise<SnapshotIssuanceOutcome> {
   const reference = input.payload.pricingSnapshot as {
     id?: unknown;
     sha256?: unknown;
     publicProjection?: unknown;
   } | undefined;
-  if (!reference || typeof reference.id !== "string" || typeof reference.sha256 !== "string") return false;
+  if (!reference || typeof reference.id !== "string" || typeof reference.sha256 !== "string") return { kind: "not_applicable" };
   const verified = await verifyGravureSnapshotIssuance({
     snapshotId: reference.id,
     snapshotSha256: reference.sha256,
     publicProjection: reference.publicProjection,
   });
-  if (input.resultHash !== verified.result.audit.resultJsonSha256) return false;
-  if (!verified.result.sellingPrices.some(({ margin }) => decimalEquals(margin, input.targetMargin))) return false;
+  if (input.resultHash !== verified.result.audit.resultJsonSha256) return { kind: "not_applicable" };
+  if (!verified.result.sellingPrices.some(({ margin }) => decimalEquals(margin, input.targetMargin))) {
+    return {
+      kind: "rejected",
+      status: 409,
+      error: "target_margin_not_calculated",
+      message: "選択した目標利益率はサーバー計算に含まれていません。シミュレーターで「選択したプランを再計算」を実行してから見積書を作成してください。",
+    };
+  }
   const quotation = calculateAutomaticQuotation(verified.result, input.targetMargin, input.taxRatePercent);
-  if (!quotation) return false;
+  if (!quotation) return { kind: "not_applicable" };
+  // M-1: グラビアの販売ラインは検証済み原価スナップショットと目標利益率からサーバーが再計算する。
+  // クライアントの値が一致しなければ発行しない（PDFと保存値の不一致を防ぐ）。
+  const mismatched = mismatchedSalesFields(input, quotation.display);
+  if (mismatched.length > 0) {
+    return {
+      kind: "rejected",
+      status: 409,
+      error: "sales_lines_mismatch",
+      message: "見積書の単価・金額がサーバーの自動計算（目標利益率・銅版/カスタム原価＋10%）と一致しません。手入力した単価を自動計算に戻すか、シミュレーターで再計算してから発行してください。",
+      fields: mismatched,
+    };
+  }
 
   // Keep the server calculation authoritative and preserve the document's editable sales lines separately.
   const submitted = input.payload as Record<string, unknown>;
@@ -320,10 +395,7 @@ async function applySnapshotAuthoritativeIssuance(
     filmPouchUnitDisplay: display.filmPouchUnit,
     filmAmountDisplay: display.filmAmount,
   };
-  const issuedSalesLines = Object.fromEntries(Object.entries(salesLines).map(([field, fallback]) => {
-    const value = parseDecimal(submitted[field]);
-    return [field, value?.gte(0) ? value.toString() : fallback];
-  }));
+  const issuedSalesLines = salesLines;
   input.quantity = verified.result.quantity;
   input.fillingCostPerPiece = quotation.processingCostPerPiece.toString();
   input.filmCostPerPiece = verified.result.costPerPieceComponents.film;
@@ -331,6 +403,10 @@ async function applySnapshotAuthoritativeIssuance(
   input.filmOrderLengthM = verified.result.film.orderLengthM;
   input.calculationVersion = GRAVURE_MASTER_CALCULATION_VERSION;
   input.resultHash = verified.result.audit.resultJsonSha256;
+  input.pricePerPiece = display.pricePerPiece;
+  input.subtotal = display.subtotal;
+  input.tax = display.tax;
+  input.grandTotal = display.grandTotal;
   input.payload = {
     ...verified.snapshot.canonicalPublicProjection,
     ...preserved,
@@ -349,7 +425,18 @@ async function applySnapshotAuthoritativeIssuance(
     customQuantity: display.customQuantity,
     setupCost: quotation.setupCost.toString(),
     setupQuantity: quotation.setupQuantity.toString(),
-    adjustmentDisplay: parseDecimal(submitted.adjustmentDisplay)?.toString() ?? "-",
+    adjustmentDisplay: "-",
+    pricePerPieceDisplay: display.pricePerPiece,
+    subtotalDisplay: display.subtotal,
+    taxDisplay: display.tax,
+    grandTotalDisplay: display.grandTotal,
+    gravureMarginBase: quotation.gravureMargin ? {
+      processingCostTotal: quotation.gravureMargin.processingCostTotal.toString(),
+      filmCostTotal: quotation.gravureMargin.filmCostTotal.toString(),
+      baseCostTotal: quotation.gravureMargin.baseCostTotal.toString(),
+      salesTotal: quotation.gravureMargin.salesTotal.toString(),
+      actualMargin: quotation.gravureMargin.actualMargin.toString(),
+    } : undefined,
     pricingSnapshot: {
       id: verified.snapshot.id,
       sha256: verified.snapshot.snapshotSha256,
@@ -357,7 +444,7 @@ async function applySnapshotAuthoritativeIssuance(
       publicProjectionHash: verified.snapshot.publicProjectionSha256,
     },
   };
-  return true;
+  return { kind: "issued" };
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
@@ -436,7 +523,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
       let snapshotIssued = false;
       try {
-        snapshotIssued = await applySnapshotAuthoritativeIssuance(input);
+        const outcome = await applySnapshotAuthoritativeIssuance(input);
+        if (outcome.kind === "rejected") {
+          return NextResponse.json({
+            error: outcome.error,
+            message: outcome.message,
+            ...(outcome.fields ? { fields: outcome.fields } : {}),
+          }, { status: outcome.status });
+        }
+        snapshotIssued = outcome.kind === "issued";
       } catch (error) {
         if (error instanceof GravureDurableDatabaseRequiredError) {
           return NextResponse.json({ error: "gravure_master_unavailable" }, { status: 503 });
@@ -449,7 +544,10 @@ export async function POST(request: Request): Promise<NextResponse> {
       const persistedLegacy = !snapshotIssued && isPersistedLegacyGravureRecord(existing);
       if (persistedLegacy) applyPersistedLegacyIssuance(input, existing);
       if (!snapshotIssued && !persistedLegacy) {
-        return NextResponse.json({ error: "pricing_snapshot_required" }, { status: 400 });
+        return NextResponse.json({
+          error: "pricing_snapshot_required",
+          message: "グラビア見積の発行には、サーバーで再計算した価格スナップショットが必要です。シミュレーターで再計算してから見積書を作成してください。",
+        }, { status: 400 });
       }
       if (!snapshotIssued && !hasValidSimulatorProvenance(input)) {
         return NextResponse.json({ error: "calculation_provenance_invalid" }, { status: 400 });

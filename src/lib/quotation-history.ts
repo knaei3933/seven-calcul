@@ -1,6 +1,6 @@
 import { D, Decimal, parseDecimal, roundUp1 } from "./decimal";
 import { DEFAULT_FILM_COMPOSITION } from "./quotation-shared";
-import { BULK_SELLING_MARKUP, COPPER_SELLING_MARKUP } from "./quotation-pricing";
+import { BULK_SELLING_MARKUP, calculateCustomQuotationTotal, COPPER_SELLING_MARKUP } from "./quotation-pricing";
 import type { QuotationRecord } from "./quotation-shared";
 
 const storedNumber = (value: unknown): Decimal => {
@@ -105,15 +105,13 @@ export function analyzeQuotation(record: QuotationRecord) {
   const targetFilmUnit = filmCostUnit.div(marginDivider);
   const targetCopperTotal = copperCostTotal.times(COPPER_SELLING_MARKUP);
   const targetCopperColorUnit = copperColorCount && copperColorCount.gt(0)
-    ? Decimal.min(D("38000"), targetCopperTotal.div(copperColorCount).toDecimalPlaces(0, Decimal.ROUND_CEIL))
+    ? targetCopperTotal.div(copperColorCount).toDecimalPlaces(0, Decimal.ROUND_CEIL)
     : D(0);
   const targetCopperUnit = quantity.gt(0)
     ? targetCopperColorUnit.times(copperColorCount ?? D(0)).div(quantity)
     : D(0);
-  const targetCustomSaleTotal = Decimal.max(
-    customLotCost.div(customQuantity).div(marginDivider).toDecimalPlaces(0, Decimal.ROUND_CEIL).div(1000).ceil().times(1000).times(customQuantity),
-    D(0),
-  );
+  // ⑤カスタム費用は原価＋10%（目標利益率とは独立）。
+  const targetCustomSaleTotal = calculateCustomQuotationTotal(customLotCost);
   const targetCustomUnit = customQuantity.gt(0) ? targetCustomSaleTotal.div(customQuantity) : D(0);
   const targetCustomSalePerPiece = quantity.gt(0) ? targetCustomSaleTotal.div(quantity) : D(0);
   const targetSetupSaleTotal = Decimal.max(

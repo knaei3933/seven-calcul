@@ -305,7 +305,7 @@ describe("quotation calculation provenance", () => {
 	  it("rejects a new multi-SKU gravure calculation without a persisted snapshot", async () => {
     const response = await post(quotationBody(`S7-PROVENANCE-GRAVURE-ORIGINAL-${Date.now()}`, gravureDraft, gravureResult));
     expect(response.status).toBe(400);
-	    await expect(response.json()).resolves.toEqual({ error: "pricing_snapshot_required" });
+	    await expect(response.json()).resolves.toMatchObject({ error: "pricing_snapshot_required" });
 	  });
 
 	  it("accepts a selected multi-SKU domestic Y request with independent roll lengths", async () => {
@@ -373,7 +373,7 @@ describe("quotation calculation provenance", () => {
 	    const body = quotationBody(`S7-PROVENANCE-Y-MULTI-${Date.now()}`, draft, selectedY);
 	    const response = await post(body);
 	    expect(response.status).toBe(400);
-	    await expect(response.json()).resolves.toEqual({ error: "pricing_snapshot_required" });
+	    await expect(response.json()).resolves.toMatchObject({ error: "pricing_snapshot_required" });
 	  });
 
 	  it("accepts a selected small-width Korean request using its actual production pattern", async () => {
@@ -402,7 +402,7 @@ describe("quotation calculation provenance", () => {
 	      selectedK,
 	    ));
 	    expect(response.status).toBe(400);
-	    await expect(response.json()).resolves.toEqual({ error: "pricing_snapshot_required" });
+	    await expect(response.json()).resolves.toMatchObject({ error: "pricing_snapshot_required" });
 	  });
 
 	  it("rejects a fabricated result hash before persistence", async () => {

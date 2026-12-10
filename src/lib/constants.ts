@@ -119,7 +119,7 @@ export const defaultParameters: CostParameters = {
   inspectionSpeed: "1500",
   setupTime: "3",
   cleanupTime: "2",
-  customPouchCharge: "270000",
+  customPouchCharge: "285400",
   hopperInitialChargeMl: "2000",
   pressureInitialChargeMl: "8000",
   digitalFilmMinTotalM: "500",

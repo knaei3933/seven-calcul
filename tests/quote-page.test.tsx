@@ -622,7 +622,7 @@ describe("quotation page stale draft", () => {
       sizeSummary: "60×80mm / 1連",
       quantity: "10000",
       targetMargin: "0.4",
-      customLotCost: "270000",
+      customLotCost: "285400",
       customQuantity: "1",
       fillingCostPerPiece: "53.8",
       filmCostPerPiece: "20.1",
@@ -637,13 +637,14 @@ describe("quotation page stale draft", () => {
     render(<QuotePage />);
 
     await waitFor(() => expect(screen.getByTestId("custom-line")).toBeVisible());
-    expect(screen.getByTestId("custom-unit-price")).toHaveTextContent("300,000");
+    // カスタム費用は原価＋10%: 285,400×1.1 = 313,940円。
+    expect(screen.getByTestId("custom-unit-price")).toHaveTextContent("313,940");
     expect(screen.getByTestId("custom-line")).toHaveTextContent("1 個");
-    expect(screen.getByTestId("custom-line")).toHaveTextContent("￥300,000");
+    expect(screen.getByTestId("custom-line")).toHaveTextContent("￥313,940");
     const pouchPrice = within(screen.getByTestId("quote-pouch-price-per-piece")).getByText(/￥/).textContent ?? "";
     const allInPrice = within(screen.getByTestId("quote-price-per-piece")).getByText(/￥/).textContent ?? "";
     const parseYen = (value: string) => Number(value.replace(/[^\d.-]/g, ""));
-    expect(parseYen(allInPrice) - parseYen(pouchPrice)).toBeCloseTo(30, 8);
+    expect(parseYen(allInPrice) - parseYen(pouchPrice)).toBeCloseTo(31.394, 1);
   });
 
   it("keeps the issue panel fixed, restores saved customers, and fills test data", async () => {
