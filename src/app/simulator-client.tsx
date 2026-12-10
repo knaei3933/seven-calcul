@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CalculationInput, CostResult } from "@/lib/calculation";
 import { CONNECTED_PRODUCTION_SPEED_FACTOR, defaultParameters, defaultProductionSpeedForSpec, machineChargeBasis, sizeMaster, standardSizeMasterForSpec } from "@/lib/constants";
 import { displayAmount } from "@/lib/calculation";
-import { D, Decimal, sum } from "@/lib/decimal";
+import { D, Decimal, parseDecimal, sum } from "@/lib/decimal";
 import { CURRENT_CHECKLIST_SNAPSHOT_KEY, buildCalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import Link from "next/link";
 import { defaultGravureRollParameters, type GravureRollParameters } from "@/lib/gravure-roll";
@@ -32,8 +32,11 @@ const MARGIN_OPTIONS = {
   digital: ["0.4", "0.35", "0.3"],
   gravure: ["0.3", "0.25", "0.2"],
 } as const;
-type TargetMargin = string;
-type TargetMarginMode = "standard" | "custom";
+type MarginSelection = { option: string; customPercent: string };
+const DEFAULT_MARGIN_SELECTIONS: Record<PrintingMethod, MarginSelection> = {
+  digital: { option: MARGIN_OPTIONS.digital[0], customPercent: "45" },
+  gravure: { option: MARGIN_OPTIONS.gravure[0], customPercent: "30" },
+};
 const MACHINE_BREAKDOWN_DEFAULTS = { ...machineChargeBasis } as const;
 type MachineBreakdownKey = keyof typeof MACHINE_BREAKDOWN_DEFAULTS;
 const MACHINE_BREAKDOWN_LABELS: Record<MachineBreakdownKey, string> = {
@@ -76,8 +79,6 @@ type ServerCalculation = {
   originalInputJson?: string;
   originalRequestNonQuantityJson?: string;
   originalPrintingMethod?: PrintingMethod;
-  originalTargetMargin?: string;
-  originalTargetMarginMode?: TargetMarginMode;
   calculationRequest?: CalculationInput;
   originalCalculationRequest?: CalculationInput;
   pricingSnapshot?: QuoteIssuancePricingSnapshot;
@@ -86,8 +87,6 @@ type ServerCalculation = {
 type RedactedCalculation = {
   projection: ReturnedPublicProjection;
   originalRequest: CalculationInput;
-  originalTargetMargin: string;
-  originalTargetMarginMode: TargetMarginMode;
   request: CalculationInput;
   selectedCandidateId: string;
 };
@@ -476,11 +475,16 @@ function isPrintCandidate(value: unknown): value is PrintCandidate {
     && (candidate.gravureRoll === undefined || (candidate.route === "K" && isGravureRollCostResult(candidate.gravureRoll)));
 }
 
-function withMarginForPrintingMethod<T extends { printingMethod: PrintingMethod; targetMargin: string }>(form: T): T {
-  const options: readonly string[] = MARGIN_OPTIONS[form.printingMethod];
-  return form.targetMargin === "custom" || options.includes(form.targetMargin)
-    ? form
-    : { ...form, targetMargin: MARGIN_OPTIONS[form.printingMethod][0] };
+function marginRate(selection: MarginSelection): string {
+  return selection.option === "custom" ? parseDecimal(selection.customPercent)?.div(100).toString() ?? "" : selection.option;
+}
+
+function legacyMarginSelection(method: PrintingMethod, option?: string, customRate?: string): MarginSelection {
+  const options: readonly string[] = MARGIN_OPTIONS[method];
+  return {
+    option: option === "custom" || (option && options.includes(option)) ? option : options[0],
+    customPercent: parseDecimal(customRate)?.times(100).toString() ?? DEFAULT_MARGIN_SELECTIONS[method].customPercent,
+  };
 }
 
 function normalizeLegacySizeSelection<T extends { sizeKey?: SizeKey; connected?: "1" | "2" | "3" | "4" }>(form: T): T {
@@ -491,10 +495,6 @@ function normalizeLegacySizeSelection<T extends { sizeKey?: SizeKey; connected?:
     return { ...form, sizeKey: "round-70x120", connected: form.connected ?? "3" };
   }
   return form;
-}
-
-function targetMarginModeFor(targetMargin: string): TargetMarginMode {
-  return targetMargin === "custom" ? "custom" : "standard";
 }
 
 function candidateRouteText(candidate: PrintCandidate): string {
@@ -988,6 +988,12 @@ function targetMarginsForPrintingMethod(printingMethod: PrintingMethod, effectiv
     .sort((a, b) => Number(a) - Number(b));
 }
 
+function nonQuantityCalculationJson(input: CalculationInput) {
+  const { spec, quantity: _quantity, ...rest } = input;
+  const { skuQuantities: _skuQuantities, ...nonQuantitySpec } = spec;
+  return JSON.stringify({ spec: nonQuantitySpec, ...rest });
+}
+
 type HoverInfoProps = {
   label: string;
   testId?: string;
@@ -1064,8 +1070,6 @@ export default function QuotationPage({
     method: "hopper" as "hopper" | "pressure",
     lanes: "4",
     printingMethod: "digital" as PrintingMethod,
-    targetMargin: "0.4" as TargetMargin,
-    customMargin: "0.45",
     bulkPrice: "0",
     setupCost: "0",
     setupQuantity: "1",
@@ -1076,6 +1080,7 @@ export default function QuotationPage({
       { name: "", bulkName: "充填物1", bulkUnitPrice: "0", quantity: "10000", fillMl: "3", colorCount: "4", chamberNames: [] as string[] },
     ],
   });
+  const [marginSelections, setMarginSelections] = useState(DEFAULT_MARGIN_SELECTIONS);
   const [parameters, setParameters] = useState<CostParameters>(defaultParameters);
   const [filmUnitPricesTouched, setFilmUnitPricesTouched] = useState(false);
   const [gravureParameters, setGravureParameters] = useState<GravureRollParameters>(() => normalizeGravureParameters(defaultGravureRollParameters()));
@@ -1105,24 +1110,43 @@ export default function QuotationPage({
         const raw = sessionStorage.getItem(SIMULATOR_STATE_KEY);
         if (raw) {
           const saved = JSON.parse(raw) as {
-            form?: Partial<typeof form>;
+            form?: Partial<typeof form> & { targetMargin?: string; customMargin?: string };
+            marginSelections?: Record<PrintingMethod, MarginSelection>;
             parameters?: Partial<CostParameters>;
             gravureParameters?: Partial<GravureRollParameters>;
             machineBreakdown?: Partial<Record<MachineBreakdownKey, string>>;
             productionSpeedManual?: boolean;
             filmUnitPricesTouched?: boolean;
-            serverResult?: ServerCalculation;
+            serverResult?: ServerCalculation & { originalTargetMargin?: string; originalTargetMarginMode?: string };
             calculatedAt?: string | null;
           };
           const savedForm = saved.form;
-          if (savedForm) setForm((old) => withMarginForPrintingMethod({
-            ...old,
-            ...normalizeLegacySizeSelection(savedForm),
-            // Candidate display state must never overwrite the customer's
-            // input basis. The simulator intentionally starts as digital and
-            // exposes gravure only through recommendation candidates.
-            printingMethod: INPUT_PRINTING_METHOD,
-          }));
+          if (savedForm) {
+            const { targetMargin: _targetMargin, customMargin: _customMargin, ...savedInputs } = savedForm;
+            setForm((old) => ({
+              ...old,
+              ...normalizeLegacySizeSelection(savedInputs),
+              // Candidate display state must never overwrite the customer's
+              // input basis. The simulator intentionally starts as digital and
+              // exposes gravure only through recommendation candidates.
+              printingMethod: INPUT_PRINTING_METHOD,
+            }));
+          }
+          if (saved.marginSelections) {
+            setMarginSelections({ ...DEFAULT_MARGIN_SELECTIONS, ...saved.marginSelections });
+          } else if (savedForm) {
+            const selectedGravure = saved.serverResult?.selectedCandidateId && saved.serverResult.result.printingMethod === "gravure";
+            setMarginSelections({
+              digital: selectedGravure ? legacyMarginSelection(
+                "digital",
+                saved.serverResult?.originalTargetMarginMode === "custom" ? "custom" : saved.serverResult?.originalTargetMargin,
+                saved.serverResult?.originalTargetMargin,
+              ) : legacyMarginSelection("digital", savedForm.targetMargin, savedForm.customMargin),
+              gravure: selectedGravure
+                ? legacyMarginSelection("gravure", savedForm.targetMargin, savedForm.customMargin)
+                : DEFAULT_MARGIN_SELECTIONS.gravure,
+            });
+          }
           if (saved.parameters) setParameters((old) => ({ ...old, ...saved.parameters }));
           if (saved.parameters?.customPouchCharge === "400000" || saved.parameters?.customPouchCharge === "220000") {
             setParameters((old) => ({ ...old, customPouchCharge: "270000" }));
@@ -1201,11 +1225,15 @@ export default function QuotationPage({
   const effectiveSize = form.custom && customDimensionsValid
     ? deriveCustomSizeMaster(standardSize, form.widthMm, form.lengthMm)
     : standardSize;
-  const effectiveMargin = form.targetMargin === "custom" ? form.customMargin : form.targetMargin;
-  const marginValid = isNumericInput(effectiveMargin) && Number(effectiveMargin) > 0 && Number(effectiveMargin) < 1;
-  const activePrintingMethod: PrintingMethod = serverResult?.selectedCandidateId
-    ? serverResult.result.printingMethod
-    : INPUT_PRINTING_METHOD;
+  const activePrintingMethod: PrintingMethod = redactedCalculation
+    ? redactedCalculation.projection.printingMethod === "gravure" ? "gravure" : INPUT_PRINTING_METHOD
+    : serverResult?.selectedCandidateId ? serverResult.result.printingMethod : INPUT_PRINTING_METHOD;
+  const marginSelection = marginSelections[activePrintingMethod];
+  const effectiveMargin = marginRate(marginSelection);
+  const marginValid = Number(effectiveMargin) > 0 && Number(effectiveMargin) < 1;
+  const setMarginSelection = (patch: Partial<MarginSelection>) => setMarginSelections((old) => ({
+    ...old, [activePrintingMethod]: { ...old[activePrintingMethod], ...patch },
+  }));
   const marginOptions = MARGIN_OPTIONS[activePrintingMethod];
   const targetMarginList = useMemo(
     () => targetMarginsForPrintingMethod(activePrintingMethod, effectiveMargin),
@@ -1359,12 +1387,7 @@ export default function QuotationPage({
   const selectedRecommendationForStale = serverResult?.selectedCandidateId
     ? serverResult.candidates.find((candidate) => candidate.id === serverResult.selectedCandidateId) ?? null
     : null;
-  const nonQuantityInput = useMemo(() => {
-    const { spec, ...rest } = calculationInput;
-    const { skuQuantities: _skuQuantities, ...nonQuantitySpec } = spec;
-    const { quantity: _quantity, ...nonQuantityRest } = rest;
-    return JSON.stringify({ spec: nonQuantitySpec, ...nonQuantityRest });
-  }, [calculationInput]);
+  const nonQuantityInput = nonQuantityCalculationJson(calculationInput);
   // Selecting a candidate makes its manufacturable plan the new input basis.
   // The original quantity remains available for the "return to original input"
   // card, but the left-side form follows the selected plan quantity.
@@ -1379,6 +1402,12 @@ export default function QuotationPage({
       ? !selectedQuantitiesMatchForm || serverResult.requestNonQuantityJson !== nonQuantityInput
       : serverResult.inputJson !== calculationInputJson
   );
+  const previousCandidateMargins = serverResult?.calculationRequest?.selectedCandidateTargetMargins;
+  const repriceSelectedCandidate = selectedRecommendationForStale && selectedQuantitiesMatchForm && previousCandidateMargins
+    && (marginSelection.option === "custom" || staleResult)
+    && serverResult?.requestNonQuantityJson === nonQuantityCalculationJson({
+      ...calculationInput, targetMargins: previousCandidateMargins,
+    });
 
   const writeChecklistSnapshot = useCallback((
     result: CostResult,
@@ -1430,11 +1459,11 @@ export default function QuotationPage({
     localStorage.setItem("pouch-current-checklist-snapshot-persistent-v1", checklistSnapshotJson);
   }, [effectiveParameters, effectiveSize, form.bulkPrice, form.lengthMm, form.setupCost, form.setupQuantity, form.skus, form.widthMm, normalizedGravureParameters, parameters.lossRate]);
 
-  const selectCandidate = async (candidate: PrintCandidate) => {
+  const selectCandidate = async (candidate: PrintCandidate, reprice = false) => {
     if (!serverResult || pending || selecting) return;
     // Candidate selection is a review step. Navigation to /quote is always
     // explicit; both full and redacted responses must remain on this route.
-    if (serverResult.selectedCandidateId === candidate.id) {
+    if (!reprice && serverResult.selectedCandidateId === candidate.id) {
       setRecommendationModalOpen(false);
       return;
     }
@@ -1446,18 +1475,8 @@ export default function QuotationPage({
     setSelectionError(null);
     try {
       const originalPrintingMethod = INPUT_PRINTING_METHOD;
-      const originalTargetMargin = serverResult.originalTargetMargin ?? effectiveMargin;
-      const originalTargetMarginMode = serverResult.originalTargetMarginMode
-        ?? targetMarginModeFor(form.targetMargin);
-      const candidateUsesOriginalBasis = candidate.printingMethod === originalPrintingMethod;
-      const candidateTargetMargin = candidateUsesOriginalBasis
-        ? originalTargetMargin
-        : MARGIN_OPTIONS[candidate.printingMethod][0];
-      const candidateTargetMarginMode = candidateUsesOriginalBasis
-        ? originalTargetMarginMode
-        : "standard";
-      const basisTargetMargins = targetMarginsForPrintingMethod(originalPrintingMethod, originalTargetMargin);
-      const candidateTargetMargins = targetMarginsForPrintingMethod(candidate.printingMethod, candidateTargetMargin);
+      const basisTargetMargins = targetMarginsForPrintingMethod(originalPrintingMethod, marginRate(marginSelections[originalPrintingMethod]));
+      const candidateTargetMargins = targetMarginsForPrintingMethod(candidate.printingMethod, marginRate(marginSelections[candidate.printingMethod]));
       // Candidate IDs are generated from the original calculation basis. Sending
       // the currently selected route would regenerate a different candidate set
       // and make return-route selections resolve to the original result again.
@@ -1488,16 +1507,12 @@ export default function QuotationPage({
         setRedactedCalculation({
           projection: returnedProjection,
           originalRequest: basisCalculationInput,
-          originalTargetMargin,
-          originalTargetMarginMode,
           request: calculationRequest,
           selectedCandidateId: candidate.id,
         });
         setForm((old) => ({
           ...old,
           quantity: returnedProjection.quantity,
-          targetMargin: candidateTargetMarginMode === "custom" ? "custom" : candidateTargetMargin,
-          customMargin: candidateTargetMarginMode === "custom" ? candidateTargetMargin : old.customMargin,
           skus: old.skus.map((sku, index) => ({
             ...sku,
             quantity: candidate.adjustedSkuQuantities[index] ?? returnedProjection.quantity,
@@ -1548,12 +1563,7 @@ export default function QuotationPage({
         printingMethod: candidate.printingMethod,
         targetMargins: candidateTargetMargins,
       };
-      const { spec: candidateSpec, quantity: _candidateQuantity, ...candidateNonQuantityRest } = candidateCalculationInput;
-      const { skuQuantities: _candidateSkuQuantities, ...candidateNonQuantitySpec } = candidateSpec;
-      const candidateNonQuantityJson = JSON.stringify({
-        spec: candidateNonQuantitySpec,
-        ...candidateNonQuantityRest,
-      });
+      const candidateNonQuantityJson = nonQuantityCalculationJson(candidateCalculationInput);
       setRecommendationModalOpen(false);
       setShortagePlansOpen(selectingShortageReference);
       setServerResult({
@@ -1568,8 +1578,6 @@ export default function QuotationPage({
         originalInputJson: serverResult.originalInputJson ?? serverResult.inputJson,
         originalRequestNonQuantityJson: serverResult.originalRequestNonQuantityJson ?? serverResult.requestNonQuantityJson,
         originalPrintingMethod,
-        originalTargetMargin,
-        originalTargetMarginMode,
         calculationRequest,
         originalCalculationRequest: serverResult.originalCalculationRequest ?? serverResult.calculationRequest,
         pricingSnapshot: pricingSnapshot ?? serverResult.pricingSnapshot,
@@ -1577,8 +1585,6 @@ export default function QuotationPage({
       setForm((old) => ({
         ...old,
         quantity: expectedAdjustedQuantity.toString(),
-        targetMargin: candidateTargetMarginMode === "custom" ? "custom" : candidateTargetMargin,
-        customMargin: candidateTargetMarginMode === "custom" ? candidateTargetMargin : old.customMargin,
         skus: old.skus.map((sku, index) => ({
           ...sku,
           quantity: candidate.adjustedSkuQuantities[index] ?? expectedAdjustedQuantity.toString(),
@@ -1635,14 +1641,9 @@ export default function QuotationPage({
     const restoredQuantity = serverResult.originalQuantity ?? D(serverResult.originalResult.quantity).toString();
     const restoredSkuQuantities = serverResult.originalSkuQuantities
       ?? form.skus.map((_, index) => D(serverResult.originalResult.film.skuCosts[index]?.quantity ?? serverResult.originalResult.quantity).toString());
-    const restoredTargetMargin = serverResult.originalTargetMargin ?? effectiveMargin;
-    const restoredTargetMarginMode = serverResult.originalTargetMarginMode
-      ?? targetMarginModeFor(form.targetMargin);
     setForm((old) => ({
       ...old,
       quantity: restoredQuantity,
-      targetMargin: restoredTargetMarginMode === "custom" ? "custom" : restoredTargetMargin,
-      customMargin: restoredTargetMarginMode === "custom" ? restoredTargetMargin : old.customMargin,
       skus: old.skus.map((sku, index) => ({
         ...sku,
         quantity: restoredSkuQuantities[index] ?? restoredQuantity,
@@ -1680,6 +1681,8 @@ export default function QuotationPage({
       if (!basisRequest) throw new Error("candidate_refresh_invalid");
       const request: CalculationInput = {
         ...basisRequest,
+        printingMethod: INPUT_PRINTING_METHOD,
+        targetMargins: targetMarginsForPrintingMethod(INPUT_PRINTING_METHOD, marginRate(marginSelections[INPUT_PRINTING_METHOD])),
         parameters: requestParameters,
         recommendationMode: true,
         selectedCandidateId: "",
@@ -1719,22 +1722,12 @@ export default function QuotationPage({
         }
 
         const originalPrintingMethod = serverResult.originalPrintingMethod ?? INPUT_PRINTING_METHOD;
-        const candidateUsesOriginalBasis = refreshedSelectedCandidate.printingMethod === originalPrintingMethod;
-        const candidateTargetMargin = candidateUsesOriginalBasis
-          ? serverResult.originalTargetMargin ?? effectiveMargin
-          : MARGIN_OPTIONS[refreshedSelectedCandidate.printingMethod][0];
-        const candidateTargetMarginMode = candidateUsesOriginalBasis
-          ? serverResult.originalTargetMarginMode ?? targetMarginModeFor(form.targetMargin)
-          : "standard";
         const candidateTargetMargins = targetMarginsForPrintingMethod(
           refreshedSelectedCandidate.printingMethod,
-          candidateTargetMargin,
+          marginRate(marginSelections[refreshedSelectedCandidate.printingMethod]),
         );
         const selectionRequest: CalculationInput = {
-          ...(serverResult.originalCalculationRequest ?? serverResult.calculationRequest ?? basisRequest),
-          printingMethod: refreshedSelectedCandidate.printingMethod,
-          targetMargins: candidateTargetMargins,
-          recommendationMode: true,
+          ...request,
           selectedCandidateId: refreshedSelectedCandidate.id,
           selectedCandidateTargetMargins: candidateTargetMargins,
         };
@@ -1755,18 +1748,10 @@ export default function QuotationPage({
         const refreshedOriginalResult: CostResult = selectionResponse.payload.originalResult;
         const refreshedCandidates: PrintCandidate[] = selectionResponse.payload.candidates;
         const selectionPricingSnapshot = issuancePricingSnapshotFromPayload(selectionResponse.payload);
-        const {
-          spec: selectionSpec,
-          quantity: _selectionQuantity,
-          recommendationMode: _selectionRecommendationMode,
-          selectedCandidateId: _selectionCandidateId,
-          selectedCandidateTargetMargins: _selectionCandidateTargetMargins,
-          ...selectionNonQuantityRest
-        } = selectionRequest;
-        const { skuQuantities: _selectionSkuQuantities, ...selectionNonQuantitySpec } = selectionSpec;
-        const selectionNonQuantityJson = JSON.stringify({
-          spec: selectionNonQuantitySpec,
-          ...selectionNonQuantityRest,
+        const selectionNonQuantityJson = nonQuantityCalculationJson({
+          ...calculationInput,
+          printingMethod: refreshedSelectedCandidate.printingMethod,
+          targetMargins: candidateTargetMargins,
         });
         setCalculationError(null);
         setRecommendationModalOpen(true);
@@ -1787,8 +1772,6 @@ export default function QuotationPage({
           originalInputJson: serverResult.originalInputJson ?? serverResult.inputJson,
           originalRequestNonQuantityJson: serverResult.originalRequestNonQuantityJson ?? serverResult.requestNonQuantityJson,
           originalPrintingMethod,
-          originalTargetMargin: serverResult.originalTargetMargin ?? effectiveMargin,
-          originalTargetMarginMode: serverResult.originalTargetMarginMode ?? targetMarginModeFor(form.targetMargin),
           calculationRequest: selectionRequest,
           originalCalculationRequest: serverResult.originalCalculationRequest ?? serverResult.calculationRequest ?? basisRequest,
           pricingSnapshot: selectionPricingSnapshot ?? serverResult.pricingSnapshot,
@@ -1796,8 +1779,6 @@ export default function QuotationPage({
         setForm((old) => ({
           ...old,
           quantity: refreshedSelectedCandidate.adjustedQuantity,
-          targetMargin: candidateTargetMarginMode === "custom" ? "custom" : candidateTargetMargin,
-          customMargin: candidateTargetMarginMode === "custom" ? candidateTargetMargin : old.customMargin,
           skus: old.skus.map((sku, index) => ({
             ...sku,
             quantity: refreshedSelectedCandidate.adjustedSkuQuantities[index] ?? refreshedSelectedCandidate.adjustedQuantity,
@@ -1833,8 +1814,6 @@ export default function QuotationPage({
         originalInputJson: serverResult.originalInputJson ?? basisInputJson,
         originalRequestNonQuantityJson: serverResult.originalRequestNonQuantityJson ?? basisNonQuantityJson,
         originalPrintingMethod: serverResult.originalPrintingMethod ?? INPUT_PRINTING_METHOD,
-        originalTargetMargin: serverResult.originalTargetMargin ?? effectiveMargin,
-        originalTargetMarginMode: serverResult.originalTargetMarginMode ?? targetMarginModeFor(form.targetMargin),
         calculationRequest: request,
         originalCalculationRequest: basisRequest,
         pricingSnapshot: pricingSnapshot ?? serverResult.pricingSnapshot,
@@ -1875,17 +1854,13 @@ export default function QuotationPage({
       const adjusted = candidate.adjustedSkuQuantities;
       const quantity = adjusted.reduce<Decimal>((total, value) => total.plus(D(value)), D(0)).toString();
       const candidatePrintingMethod: PrintingMethod = candidate.printingMethod === "gravure" ? "gravure" : "digital";
-      const candidateUsesOriginalBasis = candidatePrintingMethod === INPUT_PRINTING_METHOD;
-      const candidateTargetMargin = candidateUsesOriginalBasis
-        ? redactedCalculation.originalTargetMargin
-        : MARGIN_OPTIONS[candidatePrintingMethod][0];
       const basisTargetMargins = targetMarginsForPrintingMethod(
         INPUT_PRINTING_METHOD,
-        redactedCalculation.originalTargetMargin,
+        marginRate(marginSelections[INPUT_PRINTING_METHOD]),
       );
       const candidateTargetMargins = targetMarginsForPrintingMethod(
         candidatePrintingMethod,
-        candidateTargetMargin,
+        marginRate(marginSelections[candidatePrintingMethod]),
       );
       const request: CalculationInput = {
         ...base,
@@ -1904,8 +1879,6 @@ export default function QuotationPage({
       setRedactedCalculation({
         projection,
         originalRequest: base,
-        originalTargetMargin: redactedCalculation.originalTargetMargin,
-        originalTargetMarginMode: redactedCalculation.originalTargetMarginMode,
         request,
         selectedCandidateId: candidate.id,
       });
@@ -1926,35 +1899,25 @@ export default function QuotationPage({
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (blocker) return;
+    if (repriceSelectedCandidate && selectedRecommendationForStale) {
+      await selectCandidate(selectedRecommendationForStale, true);
+      return;
+    }
     const requestOrder = ++requestOrderRef.current;
     setPending(true);
     setCalculationError(null);
     setServerResult(null);
     setRedactedCalculation(null);
     try {
-      const shouldRestoreInputMargin = Boolean(serverResult?.selectedCandidateId);
-      // The explicit recalculation button always returns to the customer's
-      // input basis. Gravure is selected only by clicking a recommendation card.
-      const requestedTargetMargin = shouldRestoreInputMargin && serverResult
-        ? serverResult.originalTargetMargin ?? effectiveMargin
-        : effectiveMargin;
-      const requestedTargetMarginMode = shouldRestoreInputMargin && serverResult
-        ? serverResult.originalTargetMarginMode ?? targetMarginModeFor(form.targetMargin)
-        : targetMarginModeFor(form.targetMargin);
       const requestedPrintingMethod = INPUT_PRINTING_METHOD;
-      const requestedTargetMargins = targetMarginsForPrintingMethod(requestedPrintingMethod, requestedTargetMargin);
+      const requestedTargetMargins = targetMarginsForPrintingMethod(requestedPrintingMethod, marginRate(marginSelections[requestedPrintingMethod]));
       const baseCalculationInput = {
         ...calculationInput,
         printingMethod: requestedPrintingMethod,
         targetMargins: requestedTargetMargins,
       };
       const requestedInputJson = JSON.stringify(baseCalculationInput);
-      const { spec: requestedSpec, quantity: _requestedQuantity, ...requestedNonQuantityRest } = baseCalculationInput;
-      const { skuQuantities: _requestedSkuQuantities, ...requestedNonQuantitySpec } = requestedSpec;
-      const requestedNonQuantityJson = JSON.stringify({
-        spec: requestedNonQuantitySpec,
-        ...requestedNonQuantityRest,
-      });
+      const requestedNonQuantityJson = nonQuantityCalculationJson(baseCalculationInput);
       const calculationRequest: CalculationInput = {
         ...baseCalculationInput,
         recommendationMode: true,
@@ -1970,8 +1933,6 @@ export default function QuotationPage({
         setRedactedCalculation({
           projection,
           originalRequest: calculationRequest,
-          originalTargetMargin: requestedTargetMargin,
-          originalTargetMarginMode: requestedTargetMarginMode,
           request: calculationRequest,
           selectedCandidateId: projection.selectedCandidateId,
         });
@@ -2013,17 +1974,10 @@ export default function QuotationPage({
         originalInputJson: requestedInputJson,
         originalRequestNonQuantityJson: requestedNonQuantityJson,
         originalPrintingMethod: requestedPrintingMethod,
-        originalTargetMargin: requestedTargetMargin,
-        originalTargetMarginMode: requestedTargetMarginMode,
         calculationRequest,
         originalCalculationRequest: calculationRequest,
         pricingSnapshot: pricingSnapshot ?? undefined,
       });
-      setForm((old) => ({
-        ...old,
-        targetMargin: requestedTargetMarginMode === "custom" ? "custom" : requestedTargetMargin,
-        customMargin: requestedTargetMarginMode === "custom" ? requestedTargetMargin : old.customMargin,
-      }));
       writeChecklistSnapshot(selectedResult);
       setCalculatedAt(new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
     } catch (error) {
@@ -2059,6 +2013,9 @@ export default function QuotationPage({
     () => resultShown && marginValid ? calculateAutomaticQuotation(resultShown, effectiveMargin) : null,
     [effectiveMargin, marginValid, resultShown],
   );
+  const actualMarginPercent = quotationPreview?.subtotal.gt(0) && resultShown
+    ? quotationPreview.subtotal.minus(resultShown.costTotal).div(quotationPreview.subtotal).times(100).toDecimalPlaces(2)
+    : null;
   const quotationPreviewsByMargin = useMemo(() => {
     const previews = new Map<string, NonNullable<ReturnType<typeof calculateAutomaticQuotation>>>();
     if (!resultShown) return previews;
@@ -2194,6 +2151,7 @@ export default function QuotationPage({
     const simulatorStateJson = JSON.stringify({
       version: 1,
       form,
+      marginSelections,
       parameters,
       gravureParameters: normalizedGravureParameters,
       machineBreakdown,
@@ -2211,7 +2169,7 @@ export default function QuotationPage({
     } catch {
       // private mode 등 저장 실패 시에도 계산은 계속 동작한다.
     }
-  }, [calculatedAt, form, machineBreakdown, normalizedGravureParameters, parameters, productionSpeedManual, serverResult, simulatorStateLoaded]);
+  }, [calculatedAt, form, machineBreakdown, marginSelections, normalizedGravureParameters, parameters, productionSpeedManual, serverResult, simulatorStateLoaded]);
 
   useEffect(() => {
     // Print the same simulator layout on every machine. Print media itself is
@@ -3127,12 +3085,12 @@ export default function QuotationPage({
                       : "合計供給最低値未満のため、最低発注長になるよう自動配分しました。"}
                   </p>
                 ) : null}
-                <table className="table"><caption className="help">利益率別 販売単価・売上・利益（見積ライン基準）</caption><thead><tr><th scope="col">利益率</th><th scope="col">販売単価</th><th scope="col">売上計</th><th scope="col">利益額</th></tr></thead><tbody>{resultShown.sellingPrices.map((p) => {
+                <table className="table"><caption className="help">目標利益率別 販売単価・売上・利益（見積ライン基準）</caption><thead><tr><th scope="col">目標利益率</th><th scope="col">販売単価</th><th scope="col">売上計</th><th scope="col">利益額</th></tr></thead><tbody>{resultShown.sellingPrices.map((p) => {
                   const quote = quotationPreviewsByMargin.get(p.margin);
                   if (!quote) return null;
                   return (
                     <tr key={p.margin} className={Number(p.margin) === Number(effectiveMargin) ? "selected-margin" : undefined}>
-                      <td>{formatNumber(Number(p.margin) * 100, 0)}%{Number(p.margin) === Number(effectiveMargin) ? "（適用中）" : ""}</td>
+                      <td>{formatNumber(D(p.margin).times(100).toString(), 2)}%{Number(p.margin) === Number(effectiveMargin) ? "（適用中）" : ""}</td>
                       <td>{formatCurrency(displayAmount(quote.display.pricePerPiece))}</td>
                       <td>{formatCurrency(displayAmount(quote.subtotal.toString()))}</td>
                       <td>{formatCurrency(displayAmount(quote.subtotal.minus(resultShown.costTotal).toString()))}</td>
@@ -3239,7 +3197,8 @@ export default function QuotationPage({
                   <dt>品名</dt><dd>パウチ製品</dd>
                 </div>
                 <div><dt>数量</dt><dd>{formatNumber(resultShown?.quantity ?? form.quantity)} 枚</dd></div>
-                <div><dt>適用利益率</dt><dd>{formatNumber(Number(effectiveMargin) * 100, 3)}%（参考値）</dd></div>
+                <div><dt>目標利益率（価格計算用）</dt><dd>{marginValid ? `${formatNumber(D(effectiveMargin).times(100).toString(), 2)}%` : "-"}</dd></div>
+                <div><dt>見積上の実利益率（税抜）</dt><dd>{actualMarginPercent ? `${formatNumber(actualMarginPercent.toString(), 2)}%` : "-"}</dd></div>
                 <div>
                   <dt>販売単価</dt>
                   <dd>
@@ -3257,32 +3216,32 @@ export default function QuotationPage({
               </dl>
               {quotationPreview && resultShown ? (
                 <p className="help" data-testid="connected-filling-surcharge">
-                  充填・加工単価（バルク除く）：1連基準加工原価 {formatCurrency(resultShown.singleConnectedProcessingCostPerPiece, 2)} /枚 × {form.connected}連（室数）＝基本額 {formatCurrency(D(resultShown.singleConnectedProcessingCostPerPiece).times(D(form.connected)).toString(), 2)} /枚、さらに連結加算 {formatNumber(Number(resultShown.connectedFillingSurchargeRate) * 100, 0)}% を乗じて ÷ (1−利益率) ＝ 見積基準 {formatCurrency(D(resultShown.singleConnectedProcessingCostPerPiece).times(D(form.connected)).times(D(1).plus(D(resultShown.connectedFillingSurchargeRate))).div(D(1).minus(effectiveMargin)).toString(), 2)} /枚。{D(resultShown.costPerPieceComponents.bulk).gt(0) ? `バルクは別ライン：使用量 ${formatNumber(quotationPreview.bulkUsage.toString())}g × 原価 ＝ ${formatCurrency(resultShown.bulkCost)}円、これに1.4を乗じて表示単価 ${formatCurrency(quotationPreview.display.bulkUnit, 1)}円/g` : "バルク単価が0円（貴社支給）のためバルクラインは表示しません"}。{resultPrintingMethod === "digital" ? "デジタルはフィルムm単価（380〜480円/mの帯）を先に確定し、バルクを除く目標合計からの残額を充填・加工へ配分します" : `グラビアはフィルムm単価を基本100〜200円/mの帯に制限し、バルクを除く帯による差額を充填・加工へ配分します（フィルム原価が200円/m超の場合は原価未満にしません）`}。適用単価 {formatCurrency(quotationPreview.display.fillingUnit, 1)} /枚（小数第1位へ切り上げ）
+                  充填・加工単価（バルク除く）：1連基準加工原価 {formatCurrency(resultShown.singleConnectedProcessingCostPerPiece, 2)} /枚 × {form.connected}連（室数）に連結加算 {formatNumber(Number(resultShown.connectedFillingSurchargeRate) * 100, 0)}% を反映し、÷ (1−目標利益率) ＝ 配分前 {formatCurrency(quotationPreview.fillingSellingUnit.toString(), 2)} /枚。{D(resultShown.costPerPieceComponents.bulk).gt(0) ? `バルクは別ライン：使用量 ${formatNumber(quotationPreview.bulkUsage.toString())}g × 原価 ＝ ${formatCurrency(resultShown.bulkCost)}円、これに1.4を乗じて表示単価 ${formatCurrency(quotationPreview.display.bulkUnit, 1)}円/g` : "バルク単価が0円（貴社支給）のためバルクラインは表示しません"}。{resultPrintingMethod === "digital" ? "デジタルはフィルムm単価（380〜480円/mの帯）を先に確定し、充填・加工とフィルムの目標合計の残額を充填・加工へ配分します" : "グラビアはフィルムm単価を基本100〜200円/mの帯に制限し（原価未満にはしません）、帯による差額を追加の利益率なしで充填・加工へ振り替えます。銅版は原価に10%加算（上限あり）で別計算します"}。適用単価 {formatCurrency(quotationPreview.display.fillingUnit, 1)} /枚（小数第1位へ切り上げ）。実利益率は（税抜見積額−総原価）÷ 税抜見積額です。
                 </p>
               ) : null}
               <div className="quote-total"><span>参考税抜金額</span><span data-testid="customer-total">{quotationPreview ? formatCurrency(quotationPreview.subtotal.toString(), 0) : "-"}</span></div>
               <div className="field target-margin-preview">
-                <span id="margin-label">目標利益率（参考値）</span>
+                <span id="margin-label">目標利益率</span>
                 <div className="radio-cards" role="radiogroup" aria-labelledby="margin-label">
                   {marginOptions.map((margin) => (
                     <label key={margin}>
-                      <input type="radio" name="target-margin" aria-label={`利益率 ${formatNumber(Number(margin) * 100, 0)}%`} checked={form.targetMargin === margin} onChange={() => set("targetMargin", margin)} />
+                      <input type="radio" name="target-margin" aria-label={`利益率 ${formatNumber(Number(margin) * 100, 0)}%`} checked={marginSelection.option === margin} onChange={() => setMarginSelection({ option: margin })} />
                       {formatNumber(Number(margin) * 100, 0)}%
                     </label>
                   ))}
                   <label>
-                    <input type="radio" name="target-margin" aria-label="利益率 カスタム" checked={form.targetMargin === "custom"} onChange={() => set("targetMargin", "custom")} />
+                    <input type="radio" name="target-margin" aria-label="利益率 カスタム" checked={marginSelection.option === "custom"} onChange={() => setMarginSelection({ option: "custom" })} />
                     カスタム
                   </label>
                 </div>
-                {form.targetMargin === "custom" ? (
+                {marginSelection.option === "custom" ? (
                   <Field label="カスタム利益率 (%)" htmlFor="custom-margin">
                     <input
                       id="custom-margin"
                       inputMode="decimal"
-                      value={isNumericInput(form.customMargin) ? formatNumber(Number(form.customMargin) * 100, 3) : form.customMargin}
+                      value={marginSelection.customPercent}
                       aria-invalid={!marginValid}
-                      onChange={(e) => { const percent = Number(e.target.value); set("customMargin", e.target.value.trim() === "" ? "" : Number.isFinite(percent) ? formatNumber(percent / 100, 6) : e.target.value); }}
+                      onChange={(event) => setMarginSelection({ customPercent: event.target.value })}
                     />
                   </Field>
                 ) : null}
@@ -3296,7 +3255,7 @@ export default function QuotationPage({
 	                data-state={staleResult ? "needs-recalc" : "current"}
 	                disabled={blocker || pending || !kMasterReady}
 	              >
-	                {pending ? "計算中..." : staleResult ? "再計算して候補を見る" : serverResult ? "候補を再取得" : "フィルム候補を探す"}
+		                {pending ? "計算中..." : repriceSelectedCandidate ? "選択したプランを再計算" : staleResult ? "再計算して候補を見る" : serverResult ? "候補を再取得" : "フィルム候補を探す"}
 	              </button>
                 {resultShown ? (
                   <button

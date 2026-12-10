@@ -149,7 +149,26 @@ export default function HistoryClient({ currentUser }: { currentUser: Authentica
     const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
       .toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
     const restoredPayload: Record<string, unknown> = {
+      customerName: record.customerName,
+      customerContact: record.customerContact,
+      productName: record.productName,
+      sizeSummary: record.sizeSummary,
+      quantity: record.quantity,
+      fillingCostPerPiece: record.fillingCostPerPiece,
+      filmCostPerPiece: record.filmCostPerPiece,
+      filmMeterPrice: record.filmMeterPrice,
+      filmOrderLengthM: record.filmOrderLengthM,
+      taxRatePercent: record.taxRatePercent,
+      deliveryDate: record.deliveryDate,
+      paymentTerms: record.paymentTerms,
+      notes: record.notes,
+      calculationVersion: record.calculationVersion,
+      resultHash: record.resultHash,
+      subtotalDisplay: record.subtotal,
+      taxDisplay: record.tax,
+      grandTotalDisplay: record.grandTotal,
       ...record.payload,
+      targetMargin: record.targetMargin,
       revisionOf: record.quotationNumber,
     };
     delete restoredPayload.quotationNumber;

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HistoryClient from "@/app/history/history-client";
 import type { AuthenticatedUser } from "@/lib/auth-store";
-import type { QuotationRecord } from "@/lib/quotation-shared";
+import { QUOTATION_RESTORE_KEY, type QuotationRecord } from "@/lib/quotation-shared";
 
 const push = vi.fn();
 
@@ -69,6 +69,23 @@ const ownerRecord = record(2, "S7-HISTORY-OWNER", { id: 2, email: currentUser.em
 describe("quotation history ownership UI", () => {
   beforeEach(() => {
     push.mockClear();
+    sessionStorage.clear();
+  });
+
+  it("restores the saved gravure margin from the record when a snapshot payload has no margin", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ records: [{
+      ...ownerRecord,
+      targetMargin: "0.35",
+      payload: { printingMethod: "gravure" },
+    }] })));
+    const user = userEvent.setup();
+    render(<HistoryClient currentUser={currentUser} />);
+    await user.click(await screen.findByTestId("history-restore"));
+    expect(push).toHaveBeenCalledWith("/quote");
+    expect(JSON.parse(sessionStorage.getItem(QUOTATION_RESTORE_KEY) ?? "null")).toMatchObject({
+      targetMargin: "0.35", printingMethod: "gravure", revisionOf: ownerRecord.quotationNumber,
+      quantity: ownerRecord.quantity, filmOrderLengthM: ownerRecord.filmOrderLengthM,
+    });
   });
 
   afterEach(() => {

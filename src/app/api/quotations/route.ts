@@ -14,7 +14,8 @@ import {
 import { readCalculationChecklistSnapshot, type CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import { calculatePouchCost, type CalculationInput, type CostResult } from "@/lib/calculation";
 import { isCalculationRequest } from "@/lib/calculation-provenance";
-import { D } from "@/lib/decimal";
+import { D, parseDecimal } from "@/lib/decimal";
+import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
 import { activeMaterialWidthMm, type PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
 import { defaultGravureRollParameters, GRAVURE_ROLL_COPPER_PLATE_MINIMUM_YEN } from "@/lib/gravure-roll";
@@ -293,15 +294,38 @@ async function applySnapshotAuthoritativeIssuance(
     publicProjection: reference.publicProjection,
   });
   if (input.resultHash !== verified.result.audit.resultJsonSha256) return false;
+  if (!verified.result.sellingPrices.some(({ margin }) => decimalEquals(margin, input.targetMargin))) return false;
+  const quotation = calculateAutomaticQuotation(verified.result, input.targetMargin, input.taxRatePercent);
+  if (!quotation) return false;
 
-  // Replace every client calculation surface with server state. Customer-entered
-  // issue/contact fields remain, but no source value can fill a request gap.
+  // Keep the server calculation authoritative and preserve the document's editable sales lines separately.
   const submitted = input.payload as Record<string, unknown>;
   const preserved = Object.fromEntries([
     "customerName", "customerCode", "customerContact", "customerPostalCode",
     "customerAddress", "customerTelephone", "customerFax", "customerEmail",
   ].map((field) => [field, submitted[field]]).filter(([, value]) => typeof value === "string"));
+  const display = quotation.display;
+  const salesLines = {
+    fillingUnitDisplay: display.fillingUnit,
+    fillingAmountDisplay: display.fillingAmount,
+    bulkUnitDisplay: display.bulkUnit,
+    bulkAmountDisplay: display.bulkAmount,
+    setupUnitDisplay: display.setupUnit,
+    setupAmountDisplay: display.setupAmount,
+    copperUnitDisplay: display.copperColorUnit,
+    copperAmountDisplay: display.copperAmount,
+    customUnitDisplay: display.customUnit,
+    customAmountDisplay: display.customAmount,
+    filmUnitDisplay: display.filmUnit,
+    filmPouchUnitDisplay: display.filmPouchUnit,
+    filmAmountDisplay: display.filmAmount,
+  };
+  const issuedSalesLines = Object.fromEntries(Object.entries(salesLines).map(([field, fallback]) => {
+    const value = parseDecimal(submitted[field]);
+    return [field, value?.gte(0) ? value.toString() : fallback];
+  }));
   input.quantity = verified.result.quantity;
+  input.fillingCostPerPiece = quotation.processingCostPerPiece.toString();
   input.filmCostPerPiece = verified.result.costPerPieceComponents.film;
   input.filmMeterPrice = verified.result.film.unitPrice;
   input.filmOrderLengthM = verified.result.film.orderLengthM;
@@ -310,10 +334,27 @@ async function applySnapshotAuthoritativeIssuance(
   input.payload = {
     ...verified.snapshot.canonicalPublicProjection,
     ...preserved,
+    ...issuedSalesLines,
+    ...(Array.isArray(submitted.skuNames) && submitted.skuNames.every((name) => typeof name === "string")
+      ? { skuNames: submitted.skuNames }
+      : {}),
+    targetMargin: quotation.margin.toString(),
+    fillingCostPerPiece: input.fillingCostPerPiece,
+    pricingFillingCostPerPiece: quotation.pricingFillingCostPerPiece.toString(),
+    bulkCostPerPiece: quotation.bulkCostPerPiece.toString(),
+    copperPlateCostPerPiece: verified.result.copperPlateCostPerPiece,
+    copperPlateCostYen: verified.result.copperPlateCost,
+    copperColorCount: display.copperColorCount,
+    customLotCost: quotation.customLotCost.toString(),
+    customQuantity: display.customQuantity,
+    setupCost: quotation.setupCost.toString(),
+    setupQuantity: quotation.setupQuantity.toString(),
+    adjustmentDisplay: parseDecimal(submitted.adjustmentDisplay)?.toString() ?? "-",
     pricingSnapshot: {
       id: verified.snapshot.id,
       sha256: verified.snapshot.snapshotSha256,
       publicProjection: verified.snapshot.canonicalPublicProjection,
+      publicProjectionHash: verified.snapshot.publicProjectionSha256,
     },
   };
   return true;

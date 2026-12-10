@@ -37,6 +37,7 @@ export type AutomaticQuotationTotals = {
   margin: Decimal;
   taxRate: Decimal;
   fillingCostPerPiece: Decimal;
+  pricingFillingCostPerPiece: Decimal;
   processingCostPerPiece: Decimal;
   bulkCostPerPiece: Decimal;
   bulkUsage: Decimal;
@@ -215,10 +216,8 @@ export function calculateAutomaticQuotation(
     const gravureFilmCostPerMeter = D(result.film.unitPrice).gt(0)
       ? D(result.film.unitPrice)
       : filmOrderLength.gt(0) ? D(result.film.filmTotal).div(filmOrderLength) : D(0);
-    const gravureFilmMeterCeiling = Decimal.max(GRAVURE_FILM_METER_PRICE_MAX, gravureFilmCostPerMeter);
-    const provisionalFillingUnit = pricingFillingCostPerPiece.div(D(1).minus(margin));
     const provisionalFilmAmount = Decimal.max(
-      targetTotal.minus(provisionalFillingUnit.times(quantity)).minus(copperAmount),
+      targetTotal.minus(fillingSellingUnit.times(quantity)).minus(copperAmount),
       0,
     );
     const residualMeterUnit = filmOrderLength.gt(0)
@@ -261,6 +260,7 @@ export function calculateAutomaticQuotation(
     margin,
     taxRate,
     fillingCostPerPiece,
+    pricingFillingCostPerPiece,
     copperCostPerPiece,
     filmCostPerPiece,
     customLotCost,

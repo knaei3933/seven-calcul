@@ -401,7 +401,7 @@ describe("gravure master foundation", () => {
     const sevenAdminSession = await createSession(sevenAdmin.id);
     const userSession = await createSession(user.id);
     const { POST: calculatePost } = await import("@/app/api/calculate/route");
-    const body = JSON.stringify(gravureRequest);
+    const body = JSON.stringify({ ...gravureRequest, targetMargins: ["0.25", "0.3", "0.35"] });
     const adminResponse = await calculatePost(new Request("http://localhost/api/calculate", {
       method: "POST", body, headers: { cookie: `pouch_session=${adminSession.token}` },
     }));
@@ -469,7 +469,7 @@ describe("gravure master foundation", () => {
       filmCostPerPiece: "999",
       filmMeterPrice: "999",
       filmOrderLengthM: "999",
-      targetMargin: "0.3",
+      targetMargin: "0.35",
       taxRatePercent: "10",
       pricePerPiece: "999",
       subtotal: "999",
@@ -503,7 +503,17 @@ describe("gravure master foundation", () => {
     expect(issued.status).toBe(201);
     const record = (await issued.json()).record;
     expect(record.resultHash).toBe(userPayload.result.audit.resultJsonSha256);
+    expect(record.targetMargin).toBe("0.35");
+    const { calculateAutomaticQuotation } = await import("@/lib/quotation-pricing");
+    const expectedQuote = calculateAutomaticQuotation(userPayload.result, "0.35")!;
+    expect(record.payload).toMatchObject({
+      targetMargin: "0.35",
+      fillingUnitDisplay: expectedQuote.display.fillingUnit,
+      filmUnitDisplay: expectedQuote.display.filmUnit,
+      copperAmountDisplay: expectedQuote.display.copperAmount,
+    });
     expect(record.payload.pricingSnapshot.id).toBe(userPayload.pricingSnapshot.id);
+    expect(record.payload.pricingSnapshot.publicProjectionHash).toBe(returnedProjection.publicProjectionHash);
     expect(record.payload.pricingSnapshot.publicProjection).toEqual(publicProjection);
     expect(record.payload).not.toHaveProperty("calculationRequest");
     expect(record.payload).not.toHaveProperty("purchaseOrder");
@@ -514,6 +524,7 @@ describe("gravure master foundation", () => {
     const kanaiQuotation: Record<string, unknown> = {
       ...quotation,
       quotationNumber: "S7-SNAPSHOT-KANAI-1",
+      targetMargin: "0.25",
       resultHash: adminPayload.result.audit.resultJsonSha256,
     };
     kanaiQuotation.payload = {
@@ -527,10 +538,22 @@ describe("gravure master foundation", () => {
     const kanaiIssued = await quotationPost(quotationIssuanceRequest(kanaiQuotation, adminSession.token));
     expect(kanaiIssued.status).toBe(201);
     const kanaiRecord = (await kanaiIssued.json()).record;
+    expect(kanaiRecord.targetMargin).toBe("0.25");
     expect(kanaiRecord.payload.pricingSnapshot.id).toBe(adminPayload.pricingSnapshot.id);
     const kanaiStoredProjection = { ...adminPayload.returnedProjection };
     delete kanaiStoredProjection.publicProjectionHash;
     expect(kanaiRecord.payload.pricingSnapshot.publicProjection).toEqual(kanaiStoredProjection);
+
+    const { getQuotationByNumber } = await import("@/lib/quotation-store");
+    expect(await getQuotationByNumber(quotation.quotationNumber)).toMatchObject({
+      targetMargin: "0.35",
+      payload: { targetMargin: "0.35", filmUnitDisplay: expectedQuote.display.filmUnit },
+    });
+
+    const unpricedRate = await quotationPost(quotationIssuanceRequest({
+      ...quotation, quotationNumber: "S7-OTHER-RATE-1", targetMargin: "0.33",
+    }, userSession.token));
+    expect(unpricedRate.status).toBe(400);
 
     await expect(verifyGravureSnapshotIssuance({
       snapshotId: userPayload.pricingSnapshot.id,

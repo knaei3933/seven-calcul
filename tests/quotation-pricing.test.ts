@@ -53,6 +53,39 @@ describe("automatic quotation pricing", () => {
     expect(quote!.copperAmount.eq(D(selected.copperPlateCost).times(COPPER_SELLING_MARKUP))).toBe(true);
   });
 
+  it("reproduces the 30,000-piece domestic gravure quote and its actual gross margin", () => {
+    const result = calculatePouchCost({
+      spec: {
+        sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers: 1,
+        fillingMethod: "hopper", fillingLanes: 4, isCustom: false, colorCount: 4,
+        bulkUnitPrice: "0", skuCount: 1,
+      },
+      quantity: "30000",
+      printingMethod: "gravure",
+      parameters: { productionSpeedPerMinute: "80" },
+      targetMargins: ["0.3"],
+    });
+    const quote = calculateAutomaticQuotation(result, "0.3")!;
+
+    expect(result.film.orderLengthM).toBe("1700");
+    expect(result.costComponents).toEqual({
+      film: "306163", variableProcessing: "88028.7", fixedLot: "23380.7",
+      copperPlate: "125440", bulk: "0", custom: "0", setup: "0",
+    });
+    expect(result.costTotal).toBe("543012.4");
+    expect(result.singleConnectedProcessingCostPerPiece).toBe("3.8");
+    expect(quote.filmSellingUnit.times(quote.quantity).toNumber()).toBeCloseTo(441428.57, 2);
+    expect(quote.fillingSellingUnit.toNumber()).toBeCloseTo(5.42857, 5);
+    expect(quote.display).toMatchObject({
+      filmUnit: "200", filmAmount: "340000", fillingUnit: "8.9", fillingAmount: "267000",
+      copperColorUnit: "34496", copperAmount: "137984", subtotal: "744984",
+    });
+    const profit = quote.subtotal.minus(result.costTotal);
+    expect(profit.toString()).toBe("201971.6");
+    expect(profit.div(quote.subtotal).times(100).toDecimalPlaces(2).toString()).toBe("27.11");
+    expect(profit.div(result.costTotal).times(100).toDecimalPlaces(2).toString()).toBe("37.19");
+  });
+
   it("prices connected filling at +20% (2連) and +80% (3連/4連) over the 1連 basis", () => {
     const spec = (connected: 1 | 2 | 3 | 4, lanes = 4): PouchSpec => ({
       sizeKey: "round-50x60",

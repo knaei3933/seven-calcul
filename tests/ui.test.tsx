@@ -142,6 +142,65 @@ describe("quotation UI", () => {
     expect(screen.getByTestId("customer-total")).toHaveTextContent("-");
   });
 
+  it.each(["25", "35"])("keeps a custom %s%% on the gravure plan through repricing and reload", async (percent) => {
+    const { user, fetch } = await openCandidateModal("10000");
+    const selectDomesticGravure = async () => {
+      const modal = await screen.findByTestId("recommendation-modal");
+      const candidates = within(modal).getAllByRole("button", { name: /Y \/ 国内調達/ });
+      await user.click(candidates.find((candidate) => !(candidate as HTMLButtonElement).disabled)!);
+      await waitFor(() => expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("グラビア印刷"));
+    };
+    const assertCustomQuote = () => {
+      expect(screen.getByLabelText("利益率 カスタム")).toBeChecked();
+      expect(screen.getByLabelText("カスタム利益率 (%)")).toHaveValue(percent);
+      const draft = JSON.parse(sessionStorage.getItem(QUOTATION_DRAFT_KEY) ?? "null");
+      expect(draft).toMatchObject({ printingMethod: "gravure", targetMargin: String(Number(percent) / 100) });
+    };
+
+    await selectDomesticGravure();
+    await user.click(screen.getByLabelText("利益率 カスタム"));
+    await user.clear(screen.getByLabelText("カスタム利益率 (%)"));
+    await user.type(screen.getByLabelText("カスタム利益率 (%)"), percent);
+    await user.click(screen.getByTestId("calculate-desktop"));
+    await waitFor(assertCustomQuote);
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({
+      printingMethod: "digital",
+      selectedCandidateId: expect.stringMatching(/^Y-/),
+      selectedCandidateTargetMargins: expect.arrayContaining([String(Number(percent) / 100)]),
+    });
+
+    await user.click(screen.getByTestId("candidate-recompare"));
+    await screen.findByTestId("recommendation-modal");
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toMatchObject({
+      selectedCandidateId: expect.stringMatching(/^Y-/),
+      selectedCandidateTargetMargins: expect.arrayContaining([String(Number(percent) / 100)]),
+    });
+    await selectDomesticGravure();
+    await waitFor(assertCustomQuote);
+
+    cleanup();
+    render(<QuotationPage />);
+    await waitFor(() => expect(screen.getByLabelText("利益率 40%")).toBeChecked());
+    await user.click(screen.getByTestId("calculate-desktop"));
+    await selectDomesticGravure();
+    await waitFor(assertCustomQuote);
+  });
+
+  it("preserves decimal custom digital margins on recalculation and handoff", async () => {
+    const user = userEvent.setup();
+    global.fetch = candidateFetch(candidateTestInput("10000")).fetch;
+    render(<QuotationPage />);
+    await user.click(screen.getByLabelText("利益率 カスタム"));
+    const input = screen.getByLabelText("カスタム利益率 (%)");
+    await user.clear(input);
+    await user.type(input, "35.5");
+    expect(input).toHaveValue("35.5");
+    await user.click(screen.getByTestId("calculate-desktop"));
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem(QUOTATION_DRAFT_KEY) ?? "null")).toMatchObject({
+      printingMethod: "digital", targetMargin: "0.355",
+    }));
+  });
+
   it("does not calculate automatically before server recalculation", async () => {
     render(<QuotationPage />);
     expect(screen.queryByTestId("bulk-usage")).not.toBeInTheDocument();

@@ -15,7 +15,7 @@ import {
   SIMULATOR_STALE_STATUS_KEY,
 } from "@/lib/quotation-shared";
 import { sizeMaster } from "@/lib/constants";
-import { BULK_SELLING_MARKUP, calculateCopperQuotation, clampGravureFilmMeterUnit, COPPER_QUOTE_UNIT_MAX_YEN, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE, CUSTOM_QUOTE_TOTAL_YEN, GRAVURE_FILM_METER_PRICE_MAX } from "@/lib/quotation-pricing";
+import { BULK_SELLING_MARKUP, calculateCopperQuotation, clampGravureFilmMeterUnit, COPPER_QUOTE_UNIT_MAX_YEN, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE, CUSTOM_QUOTE_TOTAL_YEN } from "@/lib/quotation-pricing";
 import { shortIssuerContactName } from "@/lib/issuer-contact";
 import { fileNameFromContentDisposition } from "@/lib/content-disposition";
 import {
@@ -32,6 +32,7 @@ const ACTIVE_REVISION_KEY = "pouch-active-quotation-revision-v1";
 import type { PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import type { CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import type { CalculationInput } from "@/lib/calculation";
+import type { CanonicalPublicProjection } from "@/lib/gravure-price-store";
 import { serializeQuotationPreviewToHtmlDocument } from "@/lib/quote-preview-svg";
 import { formatQuoteNotesForSheet, parseQuoteNotesFromSheet } from "@/lib/quote-notes";
 
@@ -936,10 +937,10 @@ export default function PrintableQuotationPage({
 
   useEffect(() => {
     try {
+      const restoreRaw = sessionStorage.getItem(QUOTATION_RESTORE_KEY);
+      const activeRevisionRaw = restoreRaw ? null : sessionStorage.getItem(ACTIVE_REVISION_KEY);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorageはSSR後にしか読めない意図的な復元処理です。
-      setQuoteDraftStale(Boolean(sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY)));
-
-      const activeRevisionRaw = sessionStorage.getItem(ACTIVE_REVISION_KEY);
+      setQuoteDraftStale(!restoreRaw && !activeRevisionRaw && Boolean(sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY)));
       if (activeRevisionRaw) {
         const active = JSON.parse(activeRevisionRaw) as {
           form?: Partial<QuoteForm>;
@@ -966,7 +967,6 @@ export default function PrintableQuotationPage({
         return;
       }
 
-      const restoreRaw = sessionStorage.getItem(QUOTATION_RESTORE_KEY);
       if (restoreRaw) {
         const checklistUrl = sessionStorage.getItem(LAST_CHECKLIST_URL_KEY) ?? "";
         setChecklistUrl(checklistUrl);
@@ -978,6 +978,7 @@ export default function PrintableQuotationPage({
           purchaseOrderJson?: string;
           calculationChecklistSnapshot?: CalculationChecklistSnapshot;
           selectedCandidateShortage?: boolean;
+          pricingSnapshot?: { id: string; sha256: string; publicProjection: CanonicalPublicProjection; publicProjectionHash?: string };
         };
         const restoredForm = { ...quoteFormDefaults(ownerProfile) };
         (Object.keys(defaultQuote) as (keyof QuoteForm)[]).forEach((key) => {
@@ -993,6 +994,10 @@ export default function PrintableQuotationPage({
         restoredForm.calculationRequestJson = restored.calculationRequest
           ? JSON.stringify(restored.calculationRequest)
           : "";
+        if (restored.pricingSnapshot?.publicProjection && restored.pricingSnapshot.publicProjectionHash) {
+          const { publicProjection, publicProjectionHash, ...reference } = restored.pricingSnapshot;
+          restoredForm.pricingSnapshotJson = JSON.stringify({ ...reference, publicProjection: { ...publicProjection, publicProjectionHash } });
+        }
         setForm(restoredForm);
         let rawChecklistSnapshot: unknown = null;
         let parsedPurchaseOrder: PurchaseOrderSnapshot | null = null;
@@ -1380,6 +1385,7 @@ export default function PrintableQuotationPage({
   const parsedSetupQuantity = parseDecimal(form.setupQuantity);
   const parsedFilmMeterPrice = parseDecimal(form.filmMeterPrice);
   const parsedFilmOrderLength = parseDecimal(form.filmOrderLengthM);
+  const gravureFilmCostPerMeter = parseDecimal(calculationChecklistSnapshot?.film?.unitPrice) ?? parsedFilmMeterPrice ?? D(0);
 
   const invalidCalculationFields: string[] = [];
   if (!parsedQuantity || parsedQuantity.lte(0)) invalidCalculationFields.push("数量");
@@ -1527,14 +1533,7 @@ export default function PrintableQuotationPage({
     if (isGravure) {
       // グラビアの客提示フィルムm単価は基本100〜200円の帯に制限する。
       // ただしマスター原価が200円/mを超える場合は原価未満にしない。
-      const storedFilmCostPerMeter = parseDecimal(calculationChecklistSnapshot?.film?.unitPrice) ?? D(0);
-      const gravureFilmMeterCeiling = Decimal.max(
-        GRAVURE_FILM_METER_PRICE_MAX,
-        storedFilmCostPerMeter,
-      );
-      const provisionalFillingUnit = (parsedPricingFillingCost ?? parsedFillingCost ?? D(0))
-        .div(D(1).minus(parsedTargetMargin ?? D(0)));
-      const provisionalFillingAmount = provisionalFillingUnit.times(totals.quantity);
+      const provisionalFillingAmount = totals.fillingSellingUnit.times(totals.quantity);
       const residualFilmAmount = Decimal.max(
         targetTotal.minus(provisionalFillingAmount).minus(copperAmount),
         0,
@@ -1544,8 +1543,8 @@ export default function PrintableQuotationPage({
         : D(0);
       const requestedGravureFilmMeterUnit = parseDecimal(form.filmUnitDisplay);
       filmMeterUnit = requestedGravureFilmMeterUnit
-        ? clampGravureFilmMeterUnit(requestedGravureFilmMeterUnit, gravureFilmMeterCeiling)
-        : clampGravureFilmMeterUnit(residualMeterUnit, gravureFilmMeterCeiling).toDecimalPlaces(1, Decimal.ROUND_UP);
+        ? clampGravureFilmMeterUnit(requestedGravureFilmMeterUnit, gravureFilmCostPerMeter)
+        : roundUnit(clampGravureFilmMeterUnit(residualMeterUnit, gravureFilmCostPerMeter));
       const bandedFilmAmount = filmMeterUnit.times(totals.filmOrderLength).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
       fillingUnit = parseDecimal(form.fillingUnitDisplay)
         ?? (totals.quantity.gt(0)
@@ -1751,7 +1750,7 @@ export default function PrintableQuotationPage({
     if (!quantity || !quantity.gt(0) || !orderLength || !orderLength.gt(0)) return null;
     const fillingAmount = fillingUnit.times(quantity);
     const filmMeterUnit = form.printingMethod === "gravure"
-      ? clampGravureFilmMeterUnit(filmAmount.div(orderLength))
+      ? clampGravureFilmMeterUnit(filmAmount.div(orderLength), gravureFilmCostPerMeter)
       : clampFilmMeterUnit(filmAmount.div(orderLength));
     const clampedFilmAmount = filmMeterUnit.times(orderLength).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
     const displayFilmMeterUnit = orderLength.gt(0) ? clampedFilmAmount.div(orderLength) : filmMeterUnit;
@@ -1869,7 +1868,7 @@ export default function PrintableQuotationPage({
       return;
     }
     const clampedMeterUnit = form.printingMethod === "gravure"
-      ? clampGravureFilmMeterUnit(meterUnit)
+      ? clampGravureFilmMeterUnit(meterUnit, gravureFilmCostPerMeter)
       : meterUnit;
     applyLineTotals(D(shownTotals.fillingUnit), clampedMeterUnit.times(orderLength), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount));
   };
@@ -2694,7 +2693,7 @@ export default function PrintableQuotationPage({
           </ol>
 
 	          <p className={`calc-mode ${isPriceOverride ? "override" : "auto"}`}>
-            {isPriceOverride ? "現在：見積単価 override 中" : "現在：自動計算（銅版は10%固定・他項目は目標利益率）"}
+            {isPriceOverride ? "現在：保存・編集された見積単価" : "現在：自動計算（銅版は原価に10%加算・上限あり。全体の実利益率は目標利益率と異なる場合があります）"}
           </p>
         </div>
       </details>
