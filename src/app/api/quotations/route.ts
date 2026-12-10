@@ -17,9 +17,13 @@ import {
 import { readCalculationChecklistSnapshot, type CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import { calculatePouchCost, type CalculationInput, type CostResult } from "@/lib/calculation";
 import { isCalculationRequest } from "@/lib/calculation-provenance";
-import { digitalFilmPricesHash, hasDigitalFilmPriceApproval } from "@/lib/digital-film-authority";
+import {
+  digitalFilmPricesHash,
+  hasDigitalFilmPriceApproval,
+  hasDigitalSalePriceApproval,
+} from "@/lib/digital-film-authority";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
-import { D, parseDecimal } from "@/lib/decimal";
+import { D, Decimal, parseDecimal } from "@/lib/decimal";
 import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
 import { activeMaterialWidthMm, type PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
@@ -249,6 +253,65 @@ function invalidCalculationProvenance(message?: string): NextResponse {
   return NextResponse.json({ error: "calculation_provenance_invalid", ...(message ? { message } : {}) }, { status: 400 });
 }
 
+function rejectedDigitalTargetMargin(targetMargin: unknown): NextResponse | null {
+  const margin = parseDecimal(targetMargin);
+  if (!margin || margin.lte(0) || margin.gte(1)) {
+    return NextResponse.json({
+      error: "target_margin_invalid",
+      message: "目標利益率は0%より大きく100%未満で入力してください。",
+    }, { status: 400 });
+  }
+  return null;
+}
+
+function mismatchedDigitalSalesFields(
+  input: QuotationRecordInput,
+  display: NonNullable<ReturnType<typeof calculateAutomaticQuotation>>["display"],
+): string[] {
+  const submitted = input.payload as Record<string, unknown>;
+  const mismatched = new Set<string>();
+  const compare = (field: string, raw: unknown, expected: string) => {
+    const value = typeof raw === "string" ? parseDecimal(raw.trim()) : parseDecimal(raw);
+    if (!value || !value.eq(D(expected))) mismatched.add(field);
+  };
+  compare("pricePerPiece", input.pricePerPiece, display.pricePerPiece);
+  compare("subtotal", input.subtotal, display.subtotal);
+  compare("tax", input.tax, display.tax);
+  compare("grandTotal", input.grandTotal, display.grandTotal);
+  compare("pricePerPieceDisplay", submitted.pricePerPieceDisplay, display.pricePerPiece);
+  compare("subtotalDisplay", submitted.subtotalDisplay, display.subtotal);
+  compare("taxDisplay", submitted.taxDisplay, display.tax);
+  compare("grandTotalDisplay", submitted.grandTotalDisplay, display.grandTotal);
+  compare("fillingUnitDisplay", submitted.fillingUnitDisplay, display.fillingUnit);
+  compare("fillingAmountDisplay", submitted.fillingAmountDisplay, display.fillingAmount);
+  compare("filmUnitDisplay", submitted.filmUnitDisplay, display.filmUnit);
+  compare("filmPouchUnitDisplay", submitted.filmPouchUnitDisplay, display.filmPouchUnit);
+  compare("filmAmountDisplay", submitted.filmAmountDisplay, display.filmAmount);
+  if (submitted.adjustmentDisplay !== display.adjustment) mismatched.add("adjustmentDisplay");
+  return [...mismatched];
+}
+
+function hasConsistentDigitalSaleOverride(input: QuotationRecordInput): boolean {
+  const payload = input.payload as Record<string, unknown>;
+  const displayedTotalsMatch = payload.pricePerPieceDisplay === input.pricePerPiece
+    && payload.subtotalDisplay === input.subtotal
+    && payload.taxDisplay === input.tax
+    && payload.grandTotalDisplay === input.grandTotal;
+  if (!displayedTotalsMatch) return false;
+  const price = parseDecimal(input.pricePerPiece);
+  const subtotal = parseDecimal(input.subtotal);
+  const tax = parseDecimal(input.tax);
+  const grandTotal = parseDecimal(input.grandTotal);
+  const quantity = parseDecimal(input.quantity);
+  const taxRatePercent = parseDecimal(input.taxRatePercent);
+  if (!price || !subtotal || !tax || !grandTotal || !quantity?.gt(0) || !taxRatePercent
+    || price.lt(0) || subtotal.lt(0) || tax.lt(0) || grandTotal.lt(0)) return false;
+  const priceTotal = price.times(quantity);
+  if (subtotal.minus(priceTotal).abs().gt(1)) return false;
+  const expectedTax = subtotal.times(taxRatePercent.div(100)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+  return tax.eq(expectedTax) && grandTotal.eq(subtotal.plus(tax));
+}
+
 async function verifyDigitalIssuance(input: QuotationRecordInput, user: AuthenticatedUser): Promise<NextResponse | null> {
   const approval = input.payload.digitalFilmPriceApproval;
   delete input.payload.digitalFilmPriceApproval;
@@ -303,12 +366,89 @@ async function verifyDigitalIssuance(input: QuotationRecordInput, user: Authenti
   const verified = verifySimulatorCalculation(input, request);
   if (verified?.result.printingMethod !== "digital") return invalidCalculationProvenance();
   const { result, checklist } = verified;
+  const digitalSalePriceApproval = input.payload.digitalSalePriceApproval;
+  delete input.payload.digitalSalePriceApproval;
+  const targetMarginRejected = rejectedDigitalTargetMargin(input.targetMargin);
+  if (targetMarginRejected) return targetMarginRejected;
+  if (!result.sellingPrices.some(({ margin }) => decimalEquals(margin, input.targetMargin))) {
+    return NextResponse.json({
+      error: "target_margin_not_calculated",
+      message: "選択した目標利益率はサーバー計算に含まれていません。シミュレーターで「選択したプランを再計算」を実行してから見積書を作成してください。",
+    }, { status: 409 });
+  }
+  const quotation = calculateAutomaticQuotation(result, input.targetMargin, input.taxRatePercent);
+  if (!quotation) return invalidCalculationProvenance();
+  const mismatched = mismatchedDigitalSalesFields(input, quotation.display);
+  if (mismatched.length > 0) {
+    const sale = {
+      pricePerPiece: input.pricePerPiece,
+      subtotal: input.subtotal,
+      tax: input.tax,
+      grandTotal: input.grandTotal,
+    };
+    if (hasConsistentDigitalSaleOverride(input)
+      && hasDigitalSalePriceApproval(digitalSalePriceApproval, user, input.resultHash, sale)) {
+      input.payload = {
+        ...input.payload,
+        digitalSalePricing: {
+          ...sale,
+          approvedBy: user.id,
+          approvedAt: new Date().toISOString(),
+        },
+      };
+      input.quantity = result.quantity;
+      input.filmMeterPrice = result.film.unitPrice;
+      input.filmCostPerPiece = result.costPerPieceComponents.film;
+      input.filmOrderLengthM = result.film.orderLengthM;
+      input.payload.calculationRequest = request;
+      input.payload.digitalFilmPricing = { ...pricing, pricesHash, verifiedAt: new Date().toISOString() };
+      input.payload.calculationChecklistSnapshot = {
+        ...checklist,
+        film: result.film,
+        parameters: { ...checklist.parameters, filmUnitPrices: request.parameters?.filmUnitPrices },
+      };
+      return null;
+    }
+    return NextResponse.json({
+      error: hasConsistentDigitalSaleOverride(input)
+        ? "digital_sale_price_approval_required"
+        : "digital_sales_amount_mismatch",
+      message: hasConsistentDigitalSaleOverride(input)
+        ? "手入力した販売金額には原反マスター管理者の承認署名が必要です。"
+        : "見積書の単価・金額がサーバーの自動計算（選択した目標利益率）と一致しません。シミュレーターで再計算してから発行してください。",
+      fields: mismatched,
+    }, { status: 409 });
+  }
   input.quantity = result.quantity;
   input.filmMeterPrice = result.film.unitPrice;
   input.filmCostPerPiece = result.costPerPieceComponents.film;
   input.filmOrderLengthM = result.film.orderLengthM;
+  input.pricePerPiece = quotation.display.pricePerPiece;
+  input.subtotal = quotation.display.subtotal;
+  input.tax = quotation.display.tax;
+  input.grandTotal = quotation.display.grandTotal;
   input.payload = {
     ...input.payload,
+    fillingUnitDisplay: quotation.display.fillingUnit,
+    fillingAmountDisplay: quotation.display.fillingAmount,
+    bulkUnitDisplay: quotation.display.bulkUnit,
+    bulkAmountDisplay: quotation.display.bulkAmount,
+    setupUnitDisplay: quotation.display.setupUnit,
+    setupAmountDisplay: quotation.display.setupAmount,
+    copperUnitDisplay: quotation.display.copperUnit,
+    copperAmountDisplay: quotation.display.copperAmount,
+    copperColorCount: quotation.display.copperColorCount,
+    customUnitDisplay: quotation.display.customUnit,
+    customAmountDisplay: quotation.display.customAmount,
+    customQuantity: quotation.display.customQuantity,
+    filmUnitDisplay: quotation.display.filmUnit,
+    filmPouchUnitDisplay: quotation.display.filmPouchUnit,
+    filmAmountDisplay: quotation.display.filmAmount,
+    adjustmentDisplay: quotation.display.adjustment,
+    pricePerPieceDisplay: quotation.display.pricePerPiece,
+    subtotalDisplay: quotation.display.subtotal,
+    taxDisplay: quotation.display.tax,
+    grandTotalDisplay: quotation.display.grandTotal,
     calculationRequest: request,
     digitalFilmPricing: { ...pricing, pricesHash, verifiedAt: new Date().toISOString() },
     filmMeterPrice: input.filmMeterPrice,
@@ -421,6 +561,26 @@ async function applySnapshotAuthoritativeIssuance(
       message: "選択した目標利益率はサーバー計算に含まれていません。シミュレーターで「選択したプランを再計算」を実行してから見積書を作成してください。",
     };
   }
+  // A same-snapshot revision inherits the historical price and therefore the
+  // historical validity. Extending that price requires a current-master
+  // recalculation, which produces a new result hash and snapshot.
+  const historicalPayload = input.payload as Record<string, unknown>;
+  const revisionOf = typeof historicalPayload.revisionOf === "string" ? historicalPayload.revisionOf.trim() : "";
+  if (revisionOf) {
+    const original = await getQuotationByNumber(revisionOf);
+    const originalValidity = original?.validUntil.slice(0, 10) ?? "";
+    if (original && original.resultHash === input.resultHash
+      && (input.validUntil.slice(0, 10) !== originalValidity
+        || !/^\d{4}-\d{2}-\d{2}$/.test(originalValidity)
+        || isQuotationValidityExpired(originalValidity))) {
+      return {
+        kind: "rejected",
+        status: 409,
+        error: "historical_price_validity_mismatch",
+        message: "過去価格を引き継ぐ修正見積は元の有効期限を維持してください。期限を延長するには現行マスターで再計算してください。",
+      };
+    }
+  }
   const quotation = calculateAutomaticQuotation(verified.result, input.targetMargin, input.taxRatePercent);
   if (!quotation) return { kind: "not_applicable" };
   // M-1: グラビアの販売ラインは検証済み原価スナップショットと目標利益率からサーバーが再計算する。
@@ -440,7 +600,7 @@ async function applySnapshotAuthoritativeIssuance(
   const submitted = input.payload as Record<string, unknown>;
   const preserved = Object.fromEntries([
     "customerName", "customerCode", "customerContact", "customerPostalCode",
-    "customerAddress", "customerTelephone", "customerFax", "customerEmail",
+    "customerAddress", "customerTelephone", "customerFax", "customerEmail", "revisionOf",
   ].map((field) => [field, submitted[field]]).filter(([, value]) => typeof value === "string"));
   const display = quotation.display;
   const salesLines = Object.fromEntries(GRAVURE_SALES_LINE_FIELDS.map(([field, key]) => [field, display[key]]));

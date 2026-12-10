@@ -32,6 +32,7 @@ export default async function QuotePage() {
       initialQuotationNumber={initialQuotationNumber}
       ownerDomain={ownerDomain}
       ownerProfile={ownerProfile}
+      salePriceApprovalAccess={user.role === "admin" && isKaneiTradeUser(user.email)}
     />
   );
 }

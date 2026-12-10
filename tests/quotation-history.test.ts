@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calculatePouchCost } from "@/lib/calculation";
 import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
 import { D } from "@/lib/decimal";
-import { analyzeQuotation, filmCompositionOf } from "@/lib/quotation-history";
+import { analyzeQuotation, filmCompositionOf, quotationRevisionPayload } from "@/lib/quotation-history";
 import { DEFAULT_FILM_COMPOSITION, type QuotationRecord } from "@/lib/quotation-shared";
 
 const baseRecord = {
@@ -422,5 +422,17 @@ describe("quotation history analysis", () => {
     expect(analysis.customQuantity.toNumber()).toBe(2);
     expect(analysis.customUnit.toNumber()).toBe(16500);
     expect(analysis.customAmount.toNumber()).toBe(33000);
+  });
+
+  it("preserves an unexpired historical gravure validity on revision", () => {
+    const now = new Date("2026-09-10T00:00:00+09:00");
+    const restored = quotationRevisionPayload({
+      ...baseRecord,
+      validUntil: "2026-09-30",
+      calculationVersion: "2026-10.2-gravure-master",
+      payload: { printingMethod: "gravure", pricingSnapshot: { id: "snapshot" } },
+    }, now);
+    expect(restored.validUntil).toBe("2026-09-30");
+    expect(restored.revisionOf).toBe(baseRecord.quotationNumber);
   });
 });

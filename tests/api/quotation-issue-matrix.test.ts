@@ -1,0 +1,267 @@
+// @vitest-environment node
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import type { CalculationInput, CostResult } from "@/lib/calculation";
+import type { PouchSpec } from "@/lib/types";
+
+const databaseDirectory = await mkdtemp(join(tmpdir(), "quotation-issue-matrix-"));
+process.env.POUCH_QUOTATION_DB = join(databaseDirectory, "quotations.db");
+process.env.ADMIN_EMAIL = "admin@matrix.test";
+process.env.ADMIN_PASSWORD = "matrix-admin-password";
+process.env.ADMIN_NAME = "Matrix Admin";
+const { defaultParameters } = await import("@/lib/constants");
+const { defaultGravureRollParameters } = await import("@/lib/gravure-roll");
+const { buildQuotationDraft } = await import("@/lib/quotation-draft");
+const { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } = await import("@/lib/quotation-pricing");
+const { upsertFilmPrice } = await import("@/lib/film-price-store");
+const { createUser, createSession } = await import("@/lib/auth-store");
+const { POST: calculatePost } = await import("@/app/api/calculate/route");
+const { POST: quotationPost } = await import("@/app/api/quotations/route");
+
+const author = await createUser({
+  email: "author@727.co.jp",
+  name: "Matrix Author",
+  password: "matrix-author-password",
+  role: "user",
+});
+const session = await createSession(author.id);
+
+afterAll(async () => {
+  await rm(databaseDirectory, { recursive: true, force: true });
+});
+
+const spec = {
+  sizeKey: "tube-35x80",
+  fillMlPerChamber: "10",
+  connectedChambers: 1 as 1 | 2,
+  fillingMethod: "hopper",
+  fillingLanes: 4,
+  isCustom: false,
+  colorCount: 2,
+  bulkUnitPrice: "0",
+  skuCount: 2,
+  skuQuantities: ["50000", "50000"],
+  skuNames: ["Serum", "Emulsion"],
+  skuFillMlPerChamber: ["10", "20"],
+  skuColorCounts: ["2", "3"],
+} satisfies PouchSpec;
+const baseRequest = {
+  spec,
+  quantity: "100000",
+  printingMethod: "digital" as const,
+  parameters: defaultParameters,
+  gravureParameters: defaultGravureRollParameters(),
+  targetMargins: ["0.3", "0.35"],
+  recommendationMode: true,
+  selectedCandidateId: "",
+  selectedCandidateTargetMargins: ["0.3", "0.35"],
+} satisfies CalculationInput;
+const digitalSpec = {
+  sizeKey: "tube-50x90",
+  fillMlPerChamber: "3",
+  connectedChambers: 1 as 1 | 2,
+  fillingMethod: "hopper",
+  fillingLanes: 4,
+  isCustom: false,
+  colorCount: 4,
+  bulkUnitPrice: "0",
+  skuCount: 1,
+} satisfies PouchSpec;
+const { filmUnitPrices: _masterFilmPrices, ...digitalParameters } = defaultParameters;
+const digitalBaseRequest = {
+  spec: digitalSpec,
+  quantity: "50000",
+  printingMethod: "digital" as const,
+  parameters: digitalParameters,
+  gravureParameters: defaultGravureRollParameters(),
+  targetMargins: ["0.3", "0.35"],
+  recommendationMode: true,
+  selectedCandidateId: "",
+  selectedCandidateTargetMargins: ["0.3", "0.35"],
+} satisfies CalculationInput;
+
+type MatrixCalculation = {
+  result: CostResult;
+  pricingSnapshot?: { id: string; sha256: string };
+  returnedProjection?: Record<string, unknown>;
+};
+
+async function calculate(request: CalculationInput): Promise<MatrixCalculation> {
+  const response = await calculatePost(new Request("http://localhost/api/calculate", {
+    method: "POST",
+    headers: { cookie: `pouch_session=${session.token}`, "content-type": "application/json" },
+    body: JSON.stringify(request),
+  }));
+  expect(response.status).toBe(200);
+  return await response.json() as MatrixCalculation;
+}
+
+function issuanceRequest(body: unknown): Request {
+  const formData = new FormData();
+  formData.set("payload", JSON.stringify(body));
+  formData.set("pdf", new Blob([new TextEncoder().encode("%PDF-atomic")], { type: "application/pdf" }), "matrix.pdf");
+  return new Request("http://localhost/api/quotations", { method: "POST", body: formData, headers: { cookie: `pouch_session=${session.token}` } });
+}
+
+function quotationBody(
+  number: string,
+  result: CostResult,
+  margin: string,
+  draft?: ReturnType<typeof buildQuotationDraft>,
+  calculation?: MatrixCalculation,
+) {
+  const quote = calculateAutomaticQuotation(result, margin)!;
+  const salesLines = Object.fromEntries(GRAVURE_SALES_LINE_FIELDS.map(([field, key]) => [field, quote.display[key]]));
+  return {
+    quotationNumber: number,
+    status: "draft" as const,
+    issueDate: "2026-12-10",
+    validUntil: "2099-01-09",
+    customerName: "マトリックス株式会社",
+    customerContact: "担当者",
+    productName: "マトリックス",
+    sizeSummary: `${result.connectedChambers}連`,
+    quantity: result.quantity,
+    fillingCostPerPiece: result.costPerPieceComponents.variableProcessing,
+    filmCostPerPiece: result.costPerPieceComponents.film,
+    filmMeterPrice: result.film.unitPrice,
+    filmOrderLengthM: result.film.orderLengthM,
+    targetMargin: margin,
+    taxRatePercent: "10",
+    pricePerPiece: quote.display.pricePerPiece,
+    subtotal: quote.display.subtotal,
+    tax: quote.display.tax,
+    grandTotal: quote.display.grandTotal,
+    deliveryDate: "別途相談",
+    paymentTerms: "別途相談",
+    notes: "matrix",
+    calculationVersion: result.audit.calculationVersion,
+    resultHash: result.audit.resultJsonSha256,
+    payload: {
+      customerPostalCode: "577-0051",
+      customerTelephone: "06-1234-5678",
+      customerAddress: "大阪府柏原市テスト1-1",
+      customerEmail: "customer@matrix.test",
+      printingMethod: result.printingMethod,
+      quantity: result.quantity,
+      filmOrderLengthM: result.film.orderLengthM,
+      calculationFilmTotal: result.film.filmTotal,
+      resultHash: result.audit.resultJsonSha256,
+      ...salesLines,
+      copperColorCount: quote.display.copperColorCount,
+      customQuantity: quote.display.customQuantity,
+      setupQuantity: quote.setupQuantity.toString(),
+      pricePerPieceDisplay: quote.display.pricePerPiece,
+      subtotalDisplay: quote.display.subtotal,
+      taxDisplay: quote.display.tax,
+      grandTotalDisplay: quote.display.grandTotal,
+      adjustmentDisplay: quote.display.adjustment,
+      ...(calculation?.pricingSnapshot && calculation.returnedProjection ? {
+        pricingSnapshot: {
+          id: calculation.pricingSnapshot.id,
+          sha256: calculation.pricingSnapshot.sha256,
+          publicProjection: {
+            ...calculation.returnedProjection,
+            publicProjectionHash: (calculation.returnedProjection as { publicProjectionHash?: string }).publicProjectionHash,
+          },
+        },
+      } : {}),
+      ...(draft ? {
+        calculationRequest: draft.calculationRequest,
+        digitalFilmPriceApproval: draft.digitalFilmPriceApproval,
+        purchaseOrder: draft.purchaseOrder,
+        calculationChecklistSnapshot: draft.calculationChecklistSnapshot,
+      } : {}),
+    },
+  };
+}
+
+function digitalDraft(result: CostResult, request: CalculationInput, margin: string) {
+  return buildQuotationDraft(result, {
+    quotationNumber: "",
+    sourceHash: result.audit.resultJsonSha256,
+    resultHash: result.audit.resultJsonSha256,
+    widthMm: "50",
+    lengthMm: "90",
+    connected: String(result.connectedChambers),
+    skuNames: ["Matrix"],
+    targetMargin: margin,
+    printingMethod: result.printingMethod,
+    filmComposition: "PET12+AL7+PET12+LLDPE50",
+    webWidthMm: 999,
+    lanes: 4,
+    pitchMm: "98",
+    pitchAddMm: "8",
+    prodMultiplier: 1,
+    colorCount: 4,
+    skus: [{
+      name: "Matrix",
+      quantity: result.quantity,
+      fillMl: "3",
+      colorCount: "4",
+      webWidthMm: 888,
+    }],
+    parameters: defaultParameters,
+    lossRate: defaultParameters.lossRate,
+    bulkUnitPrice: "0",
+    gravureParameters: defaultGravureRollParameters(),
+    calculationRequest: request,
+  });
+}
+
+describe("D/K/Y quotation issue matrix", () => {
+  it("issues and reissues all chambers and margin combinations", async () => {
+    for (const [tier, price] of Object.entries({ "500": "380", "1000": "330", "1500": "300" })) {
+      await upsertFilmPrice({ band: "lte570", tier, unitPriceYenPerM: price, effectiveFrom: "2020-01-01", memo: "" }, author.name);
+    }
+    let sequence = 0;
+    for (const route of ["D", "K", "Y"] as const) {
+      for (const connectedChambers of [1, 2] as const) {
+        for (const margin of ["0.3", "0.35"]) {
+          const initialRequest: CalculationInput = {
+            ...(route === "D" ? digitalBaseRequest : baseRequest),
+            spec: { ...(route === "D" ? digitalSpec : spec), connectedChambers },
+            parameters: (() => {
+              const { filmUnitPrices: _omitted, ...parameters } = defaultParameters;
+              return parameters;
+            })(),
+            selectedCandidateId: "",
+          };
+          const initial = await calculate(initialRequest);
+          const candidate = initial.result.recommendationCandidates?.find((item) => item.route === route);
+          expect(candidate, `${route} candidate`).toBeDefined();
+          const selectedRequest: CalculationInput = {
+            ...initialRequest,
+            selectedCandidateId: candidate!.id,
+            selectedCandidateTargetMargins: ["0.3", "0.35"],
+          };
+          const calculation = await calculate(selectedRequest);
+          const result = calculation.result;
+          const number = `S7-MATRIX-${route}-${connectedChambers}-${margin.replace("0.", "")}-${++sequence}`;
+          const draft = route === "D" ? digitalDraft(result, selectedRequest, margin) : undefined;
+          const body = quotationBody(number, result, margin, draft, calculation);
+          const issued = await quotationPost(issuanceRequest(body));
+          const issuedJson = await issued.json() as {
+            error?: string;
+            record?: { payload: Record<string, unknown>; validUntil: string; quotationNumber: string };
+          };
+          expect(issued.status, `${route}/${connectedChambers}/${margin}: ${issuedJson.error ?? ""}`).toBe(201);
+          if (route !== "D") expect(issuedJson.record?.payload.pricingSnapshot).toBeDefined();
+
+          const revisionNumber = `${number}-R`;
+          const revision = {
+            ...body,
+            quotationNumber: revisionNumber,
+            payload: { ...body.payload, revisionOf: issuedJson.record!.quotationNumber },
+          };
+          const reissued = await quotationPost(issuanceRequest(revision));
+          const reissuedJson = await reissued.json() as { error?: string; record?: { validUntil: string } };
+          expect(reissued.status, `${route}/${connectedChambers}/${margin} reissue: ${reissuedJson.error ?? ""}`).toBe(201);
+          expect(reissuedJson.record?.validUntil).toBe(body.validUntil);
+        }
+      }
+    }
+  }, 30000);
+});

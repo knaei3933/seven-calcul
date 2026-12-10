@@ -490,7 +490,7 @@ describe("gravure master foundation", () => {
       quotationNumber: "S7-SNAPSHOT-1",
       status: "draft",
       issueDate: "2026-10-11",
-      validUntil: "2026-11-11",
+      validUntil: "2099-11-11",
       customerName: "Test Customer",
       customerContact: "",
       productName: "Gravure",
@@ -545,6 +545,32 @@ describe("gravure master foundation", () => {
     expect(record.payload).not.toHaveProperty("calculationRequest");
     expect(record.payload).not.toHaveProperty("purchaseOrder");
     expect(JSON.stringify(record.payload)).not.toContain("supplierUnitPriceYenPerM");
+
+    const historicalRevision: Record<string, unknown> = {
+      ...quotation,
+      quotationNumber: "S7-SNAPSHOT-REVISION",
+      issueDate: record.issueDate,
+      validUntil: record.validUntil,
+      payload: {
+        ...quotation.payload,
+        revisionOf: record.quotationNumber,
+      },
+    };
+    const historicalIssued = await quotationPost(quotationIssuanceRequest(historicalRevision, userSession.token));
+    expect(historicalIssued.status).toBe(201);
+    const historicalRecord = (await historicalIssued.json()).record;
+    expect(historicalRecord.validUntil).toBe(record.validUntil);
+    expect(historicalRecord.payload.revisionOf).toBe(record.quotationNumber);
+    expect(historicalRecord.payload.pricingSnapshot.id).toBe(record.payload.pricingSnapshot.id);
+
+    const extendedRevision: Record<string, unknown> = {
+      ...historicalRevision,
+      quotationNumber: "S7-SNAPSHOT-EXTENDED",
+      validUntil: "2099-12-11",
+    };
+    const extended = await quotationPost(quotationIssuanceRequest(extendedRevision, userSession.token));
+    expect(extended.status).toBe(409);
+    await expect(extended.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
 
     // Kanai full data is for internal display; issuance still uses the server
     // canonical projection, proving both role projection contracts coexist.

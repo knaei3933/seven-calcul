@@ -46,9 +46,9 @@ export function quotationRevisionPayload(record: QuotationRecord, now = new Date
   const japan = { timeZone: "Asia/Tokyo" };
   const issueDate = now.toLocaleString("sv-SE", japan);
   const originalValidity = record.validUntil.slice(0, 10);
-  const keepDigitalValidity = printingMethodOf(record) === "digital" && Boolean(record.resultHash)
+  const keepHistoricalValidity = Boolean(record.resultHash)
     && /^\d{4}-\d{2}-\d{2}$/.test(originalValidity) && originalValidity >= issueDate.slice(0, 10);
-  const validUntil = keepDigitalValidity ? originalValidity
+  const validUntil = keepHistoricalValidity ? originalValidity
     : new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString("sv-SE", japan);
   const restored: Record<string, unknown> = {
     customerName: record.customerName,

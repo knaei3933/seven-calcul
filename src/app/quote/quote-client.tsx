@@ -143,6 +143,7 @@ type QuoteForm = {
   purchaseOrderJson: string;
   calculationRequestJson: string;
   digitalFilmPriceApproval: string;
+  digitalSalePriceApproval: string;
   pricingSnapshotJson: string;
 };
 
@@ -162,6 +163,7 @@ const automaticPriceDisplay = {
   customUnitDisplay: "",
   customAmountDisplay: "",
   adjustmentDisplay: "",
+  digitalSalePriceApproval: "",
   subtotalDisplay: "",
   taxDisplay: "",
   grandTotalDisplay: "",
@@ -393,6 +395,7 @@ const defaultQuote: QuoteForm = {
   purchaseOrderJson: "",
   calculationRequestJson: "",
   digitalFilmPriceApproval: "",
+  digitalSalePriceApproval: "",
   pricingSnapshotJson: "",
 };
 
@@ -618,6 +621,7 @@ export default function PrintableQuotationPage({
   initialQuotationNumber = "",
   ownerDomain = "seven",
   ownerProfile = DEFAULT_OWNER_PROFILE,
+  salePriceApprovalAccess = false,
   issuerContact = {
     companyName: DEFAULT_OWNER_PROFILE.legalName,
     contactName: "",
@@ -629,6 +633,7 @@ export default function PrintableQuotationPage({
   initialQuotationNumber?: string;
   ownerDomain?: QuotationOwnerDomain;
   ownerProfile?: QuoteOwnerProfile;
+  salePriceApprovalAccess?: boolean;
   issuerContact?: {
     companyName: string;
     contactName: string;
@@ -1144,6 +1149,7 @@ export default function PrintableQuotationPage({
           purchaseOrderJson: draft.purchaseOrder ? JSON.stringify(draft.purchaseOrder) : "",
           calculationRequestJson: draft.calculationRequest ? JSON.stringify(draft.calculationRequest) : "",
           digitalFilmPriceApproval: draft.digitalFilmPriceApproval ?? "",
+          digitalSalePriceApproval: "",
           pricingSnapshotJson: draft.pricingSnapshot ? JSON.stringify(draft.pricingSnapshot) : "",
         }));
         setPurchaseOrder(draft.purchaseOrder ?? null);
@@ -1204,6 +1210,31 @@ export default function PrintableQuotationPage({
     if (!issueReady) {
       setSaveError(`発行に必要な情報が不足しています：${missingIssueFields.join("・")}`);
       return false;
+    }
+    const saleOverride = form.printingMethod === "digital"
+      && Boolean(sourceVersion)
+      && form.pricePerPieceDisplay.trim() !== "";
+    let digitalSalePriceApproval: string | undefined;
+    if (saleOverride && salePriceApprovalAccess) {
+      try {
+        const response = await fetch("/api/quotations/sale-price-approval", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            resultHash: sourceVersion,
+            pricePerPiece: shownTotals.pricePerPiece,
+            subtotal: shownTotals.subtotal,
+            tax: shownTotals.tax,
+            grandTotal: shownTotals.grandTotal,
+          }),
+        });
+        const approvalPayload = await response.json() as { approval?: unknown };
+        if (!response.ok || typeof approvalPayload.approval !== "string") throw new Error("sale_price_approval_failed");
+        digitalSalePriceApproval = approvalPayload.approval;
+      } catch {
+        setSaveError("手入力した販売金額の承認署名を取得できませんでした。");
+        return false;
+      }
     }
     setSaving(true);
     setSaveError("");
@@ -1328,6 +1359,7 @@ export default function PrintableQuotationPage({
               ? JSON.parse(form.calculationRequestJson) as CalculationInput
               : undefined,
             digitalFilmPriceApproval: form.digitalFilmPriceApproval || undefined,
+            digitalSalePriceApproval,
             pricingSnapshot: form.pricingSnapshotJson ? JSON.parse(form.pricingSnapshotJson) : undefined,
             purchaseOrder: savedPurchaseOrder,
             calculationChecklistSnapshot: calculationChecklistSnapshot,

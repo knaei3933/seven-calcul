@@ -9,6 +9,8 @@ import { defaultGravureRollParameters } from "@/lib/gravure-roll";
 import { buildQuotationDraft, type QuotationDraft } from "@/lib/quotation-draft";
 import type { CalculationInput, CostResult } from "@/lib/calculation";
 import { D } from "@/lib/decimal";
+import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
+import { signDigitalSalePriceApproval } from "@/lib/digital-film-authority";
 import type { PouchSpec } from "@/lib/types";
 
 const databaseDirectory = await mkdtemp(join(tmpdir(), "quotation-provenance-test-"));
@@ -172,6 +174,7 @@ function quotationBody(
   draft: QuotationDraft = selectedDraft,
   result: CostResult = selectedResult,
 ) {
+  const quote = calculateAutomaticQuotation(result, draft.targetMargin, "10")!;
   return {
     quotationNumber,
     status: "draft" as const,
@@ -189,10 +192,10 @@ function quotationBody(
     calculationFilmTotal: draft.calculationFilmTotal,
     targetMargin: draft.targetMargin,
     taxRatePercent: "10",
-    pricePerPiece: "10",
-    subtotal: "500000",
-    tax: "50000",
-    grandTotal: "550000",
+    pricePerPiece: quote.display.pricePerPiece,
+    subtotal: quote.display.subtotal,
+    tax: quote.display.tax,
+    grandTotal: quote.display.grandTotal,
     deliveryDate: "別途相談",
     paymentTerms: "別途相談",
     notes: "provenance",
@@ -212,6 +215,16 @@ function quotationBody(
       purchaseOrder: draft.purchaseOrder,
       calculationChecklistSnapshot: draft.calculationChecklistSnapshot,
       resultHash: result.audit.resultJsonSha256,
+      fillingUnitDisplay: quote.display.fillingUnit,
+      fillingAmountDisplay: quote.display.fillingAmount,
+      filmUnitDisplay: quote.display.filmUnit,
+      filmPouchUnitDisplay: quote.display.filmPouchUnit,
+      filmAmountDisplay: quote.display.filmAmount,
+      adjustmentDisplay: quote.display.adjustment,
+      pricePerPieceDisplay: quote.display.pricePerPiece,
+      subtotalDisplay: quote.display.subtotal,
+      taxDisplay: quote.display.tax,
+      grandTotalDisplay: quote.display.grandTotal,
     },
   };
 }
@@ -298,6 +311,94 @@ describe("quotation issuance with digital film master prices", () => {
     const response = await post(quotationBody("S7-DIGITAL-UNAPPROVED", draftFor(preview, request), preview));
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({ error: "digital_film_prices_changed" });
+  });
+
+  it("rejects a digital issuance whose displayed price does not match the selected margin", async () => {
+    const { filmUnitPrices: _masterPrices, ...parameters } = defaultParameters;
+    const request = { ...selectedRequest, parameters };
+    const result = await calculate(request);
+    const body = quotationBody("S7-DIGITAL-TAMPERED-PRICE", draftFor(result, request), result);
+    const tampered = "550000";
+    const response = await post({
+      ...body,
+      pricePerPiece: "11",
+      subtotal: tampered,
+      tax: "55000",
+      grandTotal: "605000",
+      payload: {
+        ...body.payload,
+        pricePerPieceDisplay: "11",
+        subtotalDisplay: tampered,
+        taxDisplay: "55000",
+        grandTotalDisplay: "605000",
+      },
+    });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "digital_sale_price_approval_required",
+      fields: expect.arrayContaining(["pricePerPiece", "subtotal", "tax", "grandTotal"]),
+    });
+  });
+
+  it("accepts an administrator-approved digital sale-price override and rejects another actor's approval", async () => {
+    const admin = await createUser({
+      email: "sale-manager@kanei-trade.co.jp",
+      password: "sale-manager-password",
+      name: "Sale Manager",
+      role: "admin",
+    });
+    const adminSession = await createSession(admin.id);
+    const { filmUnitPrices: _masterPrices, ...parameters } = defaultParameters;
+    const request = { ...selectedRequest, parameters };
+    const result = await calculate(request);
+    const body = quotationBody("S7-DIGITAL-SALE-OVERRIDE", draftFor(result, request), result);
+    const sale = {
+      pricePerPiece: "11",
+      subtotal: "550000",
+      tax: "55000",
+      grandTotal: "605000",
+    };
+    const approved = {
+      ...body,
+      ...sale,
+      payload: {
+        ...body.payload,
+        ...sale,
+        pricePerPieceDisplay: sale.pricePerPiece,
+        subtotalDisplay: sale.subtotal,
+        taxDisplay: sale.tax,
+        grandTotalDisplay: sale.grandTotal,
+        digitalSalePriceApproval: signDigitalSalePriceApproval(admin, result.audit.resultJsonSha256, sale),
+      },
+    };
+    expect((await post(approved)).status).toBe(409);
+    const issued = await post(approved, adminSession.token);
+    expect(issued.status).toBe(201);
+    const { record } = await issued.json();
+    expect(record.pricePerPiece).toBe("11");
+    expect(record.grandTotal).toBe("605000");
+    expect(record.payload.digitalSalePriceApproval).toBeUndefined();
+    expect(record.payload.digitalSalePricing).toMatchObject({ approvedBy: admin.id, pricePerPiece: "11" });
+  });
+
+  it("rejects digital margins outside the simulator's positive custom range", async () => {
+    const { filmUnitPrices: _masterPrices, ...parameters } = defaultParameters;
+    const request = { ...selectedRequest, parameters };
+    const result = await calculate(request);
+    for (const targetMargin of ["0", "1", "1.2"]) {
+      const response = await post({
+        ...quotationBody("S7-DIGITAL-BAD-MARGIN", draftFor(result, request), result),
+        targetMargin,
+      });
+      expect(response.status, targetMargin).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({ error: "target_margin_invalid" });
+    }
+    const negative = await post({
+      ...quotationBody("S7-DIGITAL-BAD-MARGIN", draftFor(result, request), result),
+      targetMargin: "-0.3",
+    });
+    expect(negative.status).toBe(400);
+    await expect(negative.json()).resolves.toMatchObject({ error: "invalid_quotation" });
   });
 
   it("tells already-open drafts to reload when calculation data is missing", async () => {
