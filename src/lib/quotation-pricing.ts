@@ -55,6 +55,13 @@ export function quotationSalesTax(subtotal: Decimal, taxRate: Decimal): Decimal 
   return subtotal.times(taxRate).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
 }
 
+export function quotationSubtotalFromGrandTotal(grandTotal: Decimal, taxRate: Decimal): Decimal | null {
+  // 税込額から丸めた税額を引き、正引きで入力額を再現できる場合だけ採用する。
+  const estimatedSubtotal = grandTotal.div(taxRate.plus(1));
+  const subtotal = grandTotal.minus(quotationSalesTax(estimatedSubtotal, taxRate));
+  return subtotal.plus(quotationSalesTax(subtotal, taxRate)).eq(grandTotal) ? subtotal : null;
+}
+
 const PRICE_STEP = D("0.1");
 const MAX_ALLOCATION_STEPS = 200_000;
 
@@ -334,7 +341,7 @@ export function calculateAutomaticQuotation(
   const filmCostPerPiece = D(result.costPerPieceComponents.film);
   const totalCostPerPiece = D(result.totalCostPerPiece);
   const filmOrderLength = D(result.film.orderLengthM);
-  const copperColorCount = D(result.gravure?.copperPlateCount ?? 1);
+  const copperColorCount = D(result.gravure?.copperPlateCount ?? (result.printingMethod === "digital" ? 0 : 1));
 
   const fillingSellingUnit = pricingFillingCostPerPiece.div(D(1).minus(margin));
   // バルクは目標利益率による残額配分から独立させ、原価の40%乗（×1.4）で別ライン計上する。

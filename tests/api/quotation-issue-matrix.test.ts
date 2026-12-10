@@ -2,8 +2,9 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CalculationInput, CostResult } from "@/lib/calculation";
+import { quotationRevisionPayload } from "@/lib/quotation-history";
 import type { QuotationRecord } from "@/lib/quotation-shared";
 import type { PouchSpec } from "@/lib/types";
 
@@ -29,6 +30,19 @@ const author = await createUser({
   role: "user",
 });
 const session = await createSession(author.id);
+const admin = await createUser({
+  email: "approver@kanei-trade.co.jp",
+  name: "Matrix Administrator",
+  password: "matrix-approver-password",
+  role: "admin",
+});
+const adminSession = await createSession(admin.id);
+
+beforeAll(async () => {
+  for (const [tier, price] of Object.entries({ "500": "380", "1000": "330", "1500": "300" })) {
+    await upsertFilmPrice({ band: "lte570", tier, unitPriceYenPerM: price, effectiveFrom: "2020-01-01", memo: "" }, author.name);
+  }
+});
 
 afterAll(async () => {
   await rm(databaseDirectory, { recursive: true, force: true });
@@ -90,21 +104,21 @@ type MatrixCalculation = {
   returnedProjection?: Record<string, unknown>;
 };
 
-async function calculate(request: CalculationInput): Promise<MatrixCalculation> {
+async function calculate(request: CalculationInput, token = session.token): Promise<MatrixCalculation> {
   const response = await calculatePost(new Request("http://localhost/api/calculate", {
     method: "POST",
-    headers: { cookie: `pouch_session=${session.token}`, "content-type": "application/json" },
+    headers: { cookie: `pouch_session=${token}`, "content-type": "application/json" },
     body: JSON.stringify(request),
   }));
   expect(response.status).toBe(200);
   return await response.json() as MatrixCalculation;
 }
 
-function issuanceRequest(body: unknown): Request {
+function issuanceRequest(body: unknown, token = session.token): Request {
   const formData = new FormData();
   formData.set("payload", JSON.stringify(body));
   formData.set("pdf", new Blob([new TextEncoder().encode("%PDF-atomic")], { type: "application/pdf" }), "matrix.pdf");
-  return new Request("http://localhost/api/quotations", { method: "POST", body: formData, headers: { cookie: `pouch_session=${session.token}` } });
+  return new Request("http://localhost/api/quotations", { method: "POST", body: formData, headers: { cookie: `pouch_session=${token}` } });
 }
 
 function quotationBody(
@@ -152,7 +166,7 @@ function quotationBody(
       calculationFilmTotal: result.film.filmTotal,
       resultHash: result.audit.resultJsonSha256,
       ...salesLines,
-      copperColorCount: quote.display.copperColorCount,
+      copperColorCount: draft ? (draft.copperColorCount ?? "0") : quote.display.copperColorCount,
       customQuantity: quote.display.customQuantity,
       setupQuantity: quote.setupQuantity.toString(),
       pricePerPieceDisplay: quote.display.pricePerPiece,
@@ -213,59 +227,62 @@ function digitalDraft(result: CostResult, request: CalculationInput, margin: str
   });
 }
 
-describe("D/K/Y quotation issue matrix", () => {
-  it("issues and reissues all chambers and margin combinations", async () => {
-    for (const [tier, price] of Object.entries({ "500": "380", "1000": "330", "1500": "300" })) {
-      await upsertFilmPrice({ band: "lte570", tier, unitPriceYenPerM: price, effectiveFrom: "2020-01-01", memo: "" }, author.name);
-    }
-    let sequence = 0;
-    for (const route of ["D", "K", "Y"] as const) {
-      for (const connectedChambers of [1, 2] as const) {
-        for (const margin of ["0.3", "0.35"]) {
-          const initialRequest: CalculationInput = {
-            ...(route === "D" ? digitalBaseRequest : baseRequest),
-            spec: { ...(route === "D" ? digitalSpec : spec), connectedChambers },
-            parameters: (() => {
-              const { filmUnitPrices: _omitted, ...parameters } = defaultParameters;
-              return parameters;
-            })(),
-            selectedCandidateId: "",
-          };
-          const initial = await calculate(initialRequest);
-          const candidate = initial.result.recommendationCandidates?.find((item) => item.route === route);
-          expect(candidate, `${route} candidate`).toBeDefined();
-          const selectedRequest: CalculationInput = {
-            ...initialRequest,
-            selectedCandidateId: candidate!.id,
-            selectedCandidateTargetMargins: ["0.3", "0.35"],
-          };
-          const calculation = await calculate(selectedRequest);
-          const result = calculation.result;
-          const number = `S7-MATRIX-${route}-${connectedChambers}-${margin.replace("0.", "")}-${++sequence}`;
-          const draft = route === "D" ? digitalDraft(result, selectedRequest, margin) : undefined;
-          const body = quotationBody(number, result, margin, draft, calculation);
-          const issued = await quotationPost(issuanceRequest(body));
-          const issuedJson = await issued.json() as {
-            error?: string;
-            record?: { payload: Record<string, unknown>; validUntil: string; quotationNumber: string };
-          };
-          expect(issued.status, `${route}/${connectedChambers}/${margin}: ${issuedJson.error ?? ""}`).toBe(201);
-          if (route !== "D") expect(issuedJson.record?.payload.pricingSnapshot).toBeDefined();
+describe.each([
+  { label: "Seven user", prefix: "S7", token: session.token },
+  { label: "Kanei administrator", prefix: "KT", token: adminSession.token },
+])("$label D/K/Y quotation issue matrix", ({ label, prefix, token }) => {
+  const combinations = (["D", "K", "Y"] as const).flatMap((route) =>
+    ([1, 2] as const).flatMap((connectedChambers) =>
+      ["0.3", "0.35"].map((margin) => ({ route, connectedChambers, margin }))));
 
-          const revisionNumber = `${number}-R`;
-          const revision = {
-            ...body,
-            quotationNumber: revisionNumber,
-            payload: { ...body.payload, revisionOf: issuedJson.record!.quotationNumber },
-          };
-          const reissued = await quotationPost(issuanceRequest(revision));
-          const reissuedJson = await reissued.json() as { error?: string; record?: { validUntil: string } };
-          expect(reissued.status, `${route}/${connectedChambers}/${margin} reissue: ${reissuedJson.error ?? ""}`).toBe(201);
-          expect(reissuedJson.record?.validUntil).toBe(body.validUntil);
-        }
-      }
+  it.each(combinations)("issues and reissues an unedited $route/$connectedChambers/$margin quote", async ({ route, connectedChambers, margin }) => {
+    const initialRequest: CalculationInput = {
+      ...(route === "D" ? digitalBaseRequest : baseRequest),
+      spec: { ...(route === "D" ? digitalSpec : spec), connectedChambers },
+      parameters: digitalParameters,
+    };
+    const initial = await calculate(initialRequest, token);
+    const candidate = initial.result.recommendationCandidates?.find((item) => item.route === route);
+    expect(candidate, `${route} candidate`).toBeDefined();
+    const selectedRequest = { ...initialRequest, selectedCandidateId: candidate!.id };
+    const calculation = await calculate(selectedRequest, token);
+    const result = calculation.result;
+    const number = `${prefix}-MATRIX-${route}-${connectedChambers}-${margin.replace("0.", "")}`;
+    const draft = route === "D" ? digitalDraft(result, selectedRequest, margin) : undefined;
+    const body = quotationBody(number, result, margin, draft, calculation);
+    const issued = await quotationPost(issuanceRequest(body, token));
+    const issuedJson = await issued.json() as { error?: string; fields?: string[]; record?: QuotationRecord };
+    expect(issued.status, `${label} ${issuedJson.error ?? ""} ${issuedJson.fields ?? ""}`).toBe(201);
+    const original = issuedJson.record!;
+    if (route === "D") {
+      expect(original.payload).toMatchObject({ copperColorCount: "0", copperUnitDisplay: "0", copperAmountDisplay: "0" });
+      expect(original.payload).not.toHaveProperty("digitalSalePricing");
+    } else {
+      expect(original.payload.pricingSnapshot).toBeDefined();
     }
-  }, 30000);
+
+    const restored = quotationRevisionPayload(original);
+    const snapshot = original.payload.pricingSnapshot as {
+      id: string; sha256: string; publicProjection: Record<string, unknown>; publicProjectionHash: string;
+    } | undefined;
+    if (snapshot) {
+      const { id, sha256, publicProjection, publicProjectionHash } = snapshot;
+      restored.pricingSnapshot = { id, sha256, publicProjection: { ...publicProjection, publicProjectionHash } };
+    }
+    const revision = {
+      ...body,
+      quotationNumber: `${number}-R`,
+      payload: restored,
+    };
+    const reissued = await quotationPost(issuanceRequest(revision, token));
+    const reissuedJson = await reissued.json() as { error?: string; fields?: string[]; record?: QuotationRecord };
+    expect(reissued.status, `${label} ${reissuedJson.error ?? ""} ${reissuedJson.fields ?? ""}`).toBe(201);
+    expect(reissuedJson.record).toMatchObject({
+      validUntil: original.validUntil, subtotal: original.subtotal, grandTotal: original.grandTotal,
+      payload: { revisionOf: original.quotationNumber },
+    });
+    if (route === "D") expect(reissuedJson.record?.payload).not.toHaveProperty("digitalSalePricing");
+  });
 });
 
 async function selectedKRequest(): Promise<CalculationInput> {

@@ -22,7 +22,7 @@ import {
   hasDigitalFilmPriceApproval,
   verifyDigitalSalePriceApproval,
 } from "@/lib/digital-film-authority";
-import { digitalSalesDisplay, parseSalesDisplay, readDigitalQuotationSale } from "@/lib/digital-quotation-sale";
+import { digitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay, readDigitalQuotationSale } from "@/lib/digital-quotation-sale";
 import { getIssuedGravureQuotation } from "@/lib/gravure-quotation-revision";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
@@ -273,14 +273,10 @@ function mismatchedDigitalSalesFields(
   display: NonNullable<ReturnType<typeof calculateAutomaticQuotation>>["display"],
 ): string[] {
   const totals = ["pricePerPiece", "subtotal", "tax", "grandTotal"] as const;
-  const mismatched: string[] = totals.filter((field) => !parseSalesDisplay(input[field])?.eq(display[field]));
-  for (const [field, expected] of Object.entries(lines)) {
-    const value = input.payload[field];
-    if (expected === "-" ? value !== "-" && !parseSalesDisplay(value)?.isZero() : !parseSalesDisplay(value)?.eq(expected)) {
-      mismatched.push(field);
-    }
-  }
-  return mismatched;
+  return [
+    ...totals.filter((field) => !parseSalesDisplay(input[field])?.eq(display[field])),
+    ...mismatchedDigitalSalesDisplay(input.payload, lines),
+  ];
 }
 
 async function verifyDigitalIssuance(
@@ -349,6 +345,8 @@ async function verifyDigitalIssuance(
   }
   const quotation = calculateAutomaticQuotation(result, input.targetMargin, input.taxRatePercent);
   if (!quotation) return invalidCalculationProvenance();
+  input.quantity = result.quantity;
+  input.filmOrderLengthM = result.film.orderLengthM;
   const lines = digitalSalesDisplay({ ...quotation.display, setupQuantity: quotation.setupQuantity.toString() });
   const mismatched = mismatchedDigitalSalesFields(input, lines, quotation.display);
   if (mismatched.length > 0) {
@@ -376,12 +374,12 @@ async function verifyDigitalIssuance(
     Object.assign(input, { pricePerPiece, subtotal, tax, grandTotal });
     Object.assign(input.payload, lines);
   }
-  input.quantity = result.quantity;
   input.filmMeterPrice = result.film.unitPrice;
   input.filmCostPerPiece = result.costPerPieceComponents.film;
-  input.filmOrderLengthM = result.film.orderLengthM;
   input.payload = {
     ...input.payload,
+    quantity: input.quantity,
+    filmOrderLengthM: input.filmOrderLengthM,
     calculationRequest: request,
     digitalFilmPricing: { ...pricing, pricesHash, verifiedAt: new Date().toISOString() },
     filmMeterPrice: input.filmMeterPrice,

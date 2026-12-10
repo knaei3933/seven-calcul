@@ -9,8 +9,9 @@ import { join } from "node:path";
 import QuotePage from "@/app/quote/quote-client";
 import { calculatePouchCost, type CalculationInput, type CostResult } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
+import { readDigitalQuotationSale } from "@/lib/digital-quotation-sale";
 import { buildQuotationPdfFileName } from "@/lib/film-quotation";
-import { buildQuotationDraft, QUOTATION_DRAFT_KEY } from "@/lib/quotation-draft";
+import { buildQuotationDraft, buildRecalculatedQuotationDraft, QUOTATION_DRAFT_KEY } from "@/lib/quotation-draft";
 import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
 import { quotationRevisionPayload } from "@/lib/quotation-history";
 import { QUOTATION_RESTORE_KEY, SIMULATOR_STALE_STATUS_KEY, type QuotationRecord, type QuotationRecordInput } from "@/lib/quotation-shared";
@@ -67,6 +68,21 @@ async function issueQuotation(user: ReturnType<typeof userEvent.setup>): Promise
   expect(screen.getByTestId("save-history")).toHaveTextContent("発行済");
 }
 
+function digitalIssueDraft(connectedChambers: 1 | 2, targetMargin: string) {
+  const request: CalculationInput = {
+    spec: {
+      sizeKey: "tube-50x90", fillMlPerChamber: "3", connectedChambers,
+      fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
+      bulkUnitPrice: "0", skuCount: 1,
+    },
+    quantity: "50000", printingMethod: "digital", parameters: defaultParameters, targetMargins: [targetMargin],
+    recommendationMode: true, selectedCandidateId: "", selectedCandidateTargetMargins: [targetMargin],
+  };
+  return buildRecalculatedQuotationDraft(calculatePouchCost(request), request, {
+    quotationNumber: "", skuNames: ["テスト製品"], targetMargin, filmComposition: "PET12+AL7+PET12+LLDPE50",
+  });
+}
+
 describe("quotation issuance canonical PDF", () => {
   beforeEach(() => {
     sessionStorage.clear();
@@ -86,6 +102,88 @@ describe("quotation issuance canonical PDF", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { connected: 1, margin: "0.3" },
+    { connected: 1, margin: "0.35" },
+    { connected: 2, margin: "0.3" },
+    { connected: 2, margin: "0.35" },
+  ] as const)("issues and restores automatic digital $connected/$margin without requesting administrator approval", async ({ connected, margin }) => {
+    const draft = digitalIssueDraft(connected, margin);
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(draft));
+    const issued: QuotationRecordInput[] = [];
+    const fetchMock = jsonResponseForPreviewOr(async (url, init) => {
+      if (String(url) === "/api/quotations/sale-price-approval") return jsonResponse({ approval: "unused-approval" });
+      if (String(url) !== "/api/quotations") throw new Error(`unexpected fetch: ${String(url)}`);
+      const body = JSON.parse(String((init?.body as FormData).get("payload"))) as QuotationRecordInput;
+      issued.push(body);
+      return jsonResponse({ record: { id: issued.length, quotationNumber: body.quotationNumber }, created: true }, 201);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<QuotePage salePriceApprovalAccess />);
+    await fillRequiredIssueFields(user);
+    await user.click(screen.getByTestId("save-history"));
+    await screen.findByTestId("issue-success");
+
+    cleanup();
+    const original = issued[0];
+    sessionStorage.setItem(QUOTATION_RESTORE_KEY, JSON.stringify({
+      ...original.payload, quotationNumber: "", revisionOf: original.quotationNumber, copperColorCount: "1",
+    }));
+    render(<QuotePage salePriceApprovalAccess initialQuotationNumber="S7-DIGITAL-REVISION" />);
+    await waitFor(() => expect(screen.getByTestId("save-history")).toBeEnabled());
+    await user.click(screen.getByTestId("save-history"));
+    await screen.findByTestId("issue-success");
+
+    expect(issued).toHaveLength(2);
+    for (const quote of issued) {
+      expect(quote.payload).toMatchObject({ copperColorCount: "0", copperUnitDisplay: "0", copperAmountDisplay: "0" });
+      expect(quote.payload).not.toHaveProperty("digitalSalePriceApproval");
+    }
+    expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain("/api/quotations/sale-price-approval");
+  });
+
+  it("approves a directly edited tax-inclusive total using the server's rounded tax", async () => {
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
+    const fetchMock = jsonResponseForPreviewOr(async (url, init) => {
+      if (String(url) === "/api/quotations/sale-price-approval") {
+        const sale = readDigitalQuotationSale(JSON.parse(String(init?.body)));
+        return sale ? jsonResponse({ approval: "test-approval" }) : jsonResponse({ error: "invalid_sale_price_approval" }, 400);
+      }
+      if (String(url) !== "/api/quotations") throw new Error(`unexpected fetch: ${String(url)}`);
+      const body = JSON.parse(String((init?.body as FormData).get("payload"))) as QuotationRecordInput;
+      expect(body).toMatchObject({
+        subtotal: "600001", tax: "60000", grandTotal: "660001",
+        payload: { digitalSalePriceApproval: "test-approval" },
+      });
+      return jsonResponse({ record: { id: 1, quotationNumber: body.quotationNumber }, created: true }, 201);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    render(<QuotePage salePriceApprovalAccess />);
+    await fillRequiredIssueFields(user);
+    const total = screen.getByRole("textbox", { name: "合計" });
+    total.textContent = "660001";
+    fireEvent.blur(total);
+    expect(screen.getByRole("textbox", { name: "小計" })).toHaveTextContent(formatCurrency("600001", 0));
+    expect(screen.getByRole("textbox", { name: "消費税" })).toHaveTextContent(formatCurrency("60000", 0));
+    await user.click(screen.getByTestId("save-history"));
+    await screen.findByTestId("issue-success");
+  });
+
+  it("keeps the prior amounts and shows an error for a total skipped by yen tax rounding", async () => {
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
+    render(<QuotePage salePriceApprovalAccess />);
+    const total = screen.getByRole("textbox", { name: "合計" });
+    const previousTotal = total.textContent;
+    const previousSubtotal = screen.getByRole("textbox", { name: "小計" }).textContent;
+    total.textContent = "660005";
+    fireEvent.blur(total);
+    expect(total.textContent).toBe(previousTotal);
+    expect(screen.getByRole("textbox", { name: "小計" }).textContent).toBe(previousSubtotal);
+    expect(screen.getByTestId("save-error")).toHaveTextContent("この税込合計は設定した税率では入力できません");
   });
 
   it.each([

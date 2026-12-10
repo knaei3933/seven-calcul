@@ -340,6 +340,35 @@ describe("quotation issuance with digital film master prices", () => {
     } });
   });
 
+  it.each(["quantity", "filmOrderLengthM"] as const)("rejects an approval calculated with a different %s from the stored calculation", async (field) => {
+    const fixture = await saleFixture(`S7-DIGITAL-SALE-BASIS-${field}`);
+    const { edited } = fixture;
+    const half = (value: string) => D(value).div(2).toString();
+    const payload = {
+      ...edited.payload,
+      ...(field === "quantity" ? {
+        fillingUnitDisplay: half(edited.payload.fillingUnitDisplay),
+        filmPouchUnitDisplay: half(edited.payload.filmPouchUnitDisplay),
+        pricePerPieceDisplay: half(edited.pricePerPiece),
+      } : { filmUnitDisplay: half(edited.payload.filmUnitDisplay) }),
+    };
+    const differentBasis = {
+      ...edited,
+      [field]: D(edited[field]).times(2).toString(),
+      pricePerPiece: payload.pricePerPieceDisplay,
+      payload,
+    };
+    const approvalResponse = await approveSale({ ...fixture, edited: differentBasis });
+    expect(approvalResponse.status).toBe(200);
+    const { approval } = await approvalResponse.json();
+    const response = await post({
+      ...differentBasis,
+      payload: { ...payload, digitalSalePriceApproval: approval },
+    }, manager.token);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: "digital_sales_amount_mismatch" });
+  });
+
   it("declines an inconsistent subtotal or line at approval time", async () => {
     const fixture = await saleFixture("S7-DIGITAL-INCONSISTENT-SALE");
     for (const payload of [
@@ -635,6 +664,7 @@ describe("quotation issuance with digital film master prices", () => {
     };
     const { filmUnitPrices: _missing, ...parameters } = defaultParameters;
     original.payload.calculationRequest = { ...selectedRequest, parameters };
+    original.payload.copperColorCount = "0";
     await saveIssuedQuotation(original, author.id, author.role, Buffer.from("%PDF-atomic"), "legacy.pdf", selectedDraft.calculationChecklistSnapshot!);
 
     const response = await post({

@@ -11,14 +11,14 @@ import {
   type QuotationDraft,
 } from "@/lib/quotation-draft";
 import { isCalculationRequest } from "@/lib/calculation-provenance";
-import { digitalSalesDisplay } from "@/lib/digital-quotation-sale";
+import { digitalSalesDisplay, mismatchedDigitalSalesDisplay } from "@/lib/digital-quotation-sale";
 import {
   DEFAULT_FILM_COMPOSITION,
   QUOTATION_RESTORE_KEY,
   SIMULATOR_STALE_STATUS_KEY,
 } from "@/lib/quotation-shared";
 import { CONNECTED_FILLING_SURCHARGE, sizeMaster } from "@/lib/constants";
-import { allocateGravureSales, BULK_SELLING_MARKUP, calculateCopperQuotation, calculateCustomQuotationTotal, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE, GRAVURE_SALES_LINE_FIELDS, quotationLineTotal, quotationSalesTax, roundQuotationFilmAmount, type GravureSalesLineField } from "@/lib/quotation-pricing";
+import { allocateGravureSales, BULK_SELLING_MARKUP, calculateCopperQuotation, calculateCustomQuotationTotal, clampGravureFilmMeterUnit, COPPER_SELLING_MARKUP, COPPER_TARGET_MARGIN_RATE, GRAVURE_SALES_LINE_FIELDS, quotationLineTotal, quotationSalesTax, quotationSubtotalFromGrandTotal, roundQuotationFilmAmount, type GravureSalesLineField } from "@/lib/quotation-pricing";
 import { shortIssuerContactName } from "@/lib/issuer-contact";
 import { fileNameFromContentDisposition } from "@/lib/content-disposition";
 import {
@@ -1298,14 +1298,11 @@ export default function PrintableQuotationPage({
         tax: shownTotals.tax,
         grandTotal: shownTotals.grandTotal,
       };
-      const saleOverride = form.printingMethod === "digital" && Boolean(sourceVersion) && (
-        (Object.keys(automaticPriceDisplay) as (keyof typeof automaticPriceDisplay)[])
-          .some((field) => Boolean(form[field].trim()) && form[field] !== "-")
-        || shownTotals.setupQuantity !== (calculationChecklistSnapshot?.setupQuantity ?? "1")
-        || shownTotals.customQuantity !== "1" || shownTotals.copperColorCount !== "1"
-      );
       let digitalSalePriceApproval: string | undefined;
-      if (saleOverride && salePriceApprovalAccess) {
+      const automaticSale = salePriceApprovalAccess && form.printingMethod === "digital" && sourceVersion
+        ? automaticDigitalSale()
+        : null;
+      if (automaticSale && mismatchedDigitalSalesDisplay(salesDisplay, automaticSale).length > 0) {
         const response = await fetch("/api/quotations/sale-price-approval", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -1553,8 +1550,10 @@ export default function PrintableQuotationPage({
     ? GRAVURE_DELIVERY_DATE
     : form.deliveryDate || DIGITAL_DELIVERY_DATE;
 
-  const totals = (() => {
-    if (!valid || !parsedQuantity || !parsedTargetMargin || !parsedTaxRatePercent || !parsedFillingCost || !parsedFilmCost || !parsedCopperCost || !parsedCustomLotCost || !parsedCustomQuantity || !parsedFilmMeterPrice || !parsedFilmOrderLength) return null;
+  const calculateTotals = (quantities: Pick<QuoteForm, "copperColorCount" | "customQuantity" | "setupQuantity">) => {
+    const customQuantity = parseDecimal(quantities.customQuantity);
+    const setupCount = parseDecimal(quantities.setupQuantity);
+    if (!valid || !parsedQuantity || !parsedTargetMargin || !parsedTaxRatePercent || !parsedFillingCost || !parsedFilmCost || !parsedCopperCost || !parsedCustomLotCost || !customQuantity || !parsedFilmMeterPrice || !parsedFilmOrderLength) return null;
     const quantity = parsedQuantity;
     const margin = parsedTargetMargin;
     const taxRate = parsedTaxRatePercent.div(100);
@@ -1587,7 +1586,7 @@ export default function PrintableQuotationPage({
     const bulkUsage = parseDecimal(calculationChecklistSnapshot?.bulkUsageMl ?? "0") ?? D(0);
     const bulkSellingTotal = parsedBulkCost.times(quantity).times(BULK_SELLING_MARKUP);
     const bulkSellingUnit = bulkUsage.gt(0) ? bulkSellingTotal.div(bulkUsage) : D(0);
-    const copperColorCountRaw = parseDecimal(form.copperColorCount) ?? D(1);
+    const copperColorCountRaw = parseDecimal(quantities.copperColorCount) ?? D(form.printingMethod === "digital" ? 0 : 1);
     const copperQuote = calculateCopperQuotation({
       copperPlateCostYen: parseDecimal(form.copperPlateCostYen) ?? parsedCopperCost.times(quantity),
       copperColorCount: copperColorCountRaw,
@@ -1598,11 +1597,9 @@ export default function PrintableQuotationPage({
       ? gravureAllocation.filmCostTotal.div(quantity).div(D(1).minus(margin))
       : parsedFilmCost.div(D(1).minus(parsedTargetMargin ?? D(0)));
     const customSaleTotal = calculateCustomQuotationTotal(parsedCustomLotCost);
-    const customSellingUnit = parsedCustomQuantity.gt(0) ? customSaleTotal.div(parsedCustomQuantity) : D(0);
+    const customSellingUnit = customQuantity.gt(0) ? customSaleTotal.div(customQuantity) : D(0);
     const customSalePerPiece = customSaleTotal.div(quantity);
-    const setupQuantity = parsedSetupQuantity && parsedSetupQuantity.gt(0)
-      ? parsedSetupQuantity
-      : D(1);
+    const setupQuantity = setupCount?.gt(0) ? setupCount : D(1);
     const setupSaleTotal = parsedSetupCost
       .times(setupQuantity)
       .div(D(1).minus(margin))
@@ -1651,9 +1648,9 @@ export default function PrintableQuotationPage({
       taxRate,
       grandTotal: subtotal.plus(tax),
     };
-  })();
+  };
 
-  const shownTotals = (() => {
+  const calculateShownTotals = (form: QuoteForm, totals: ReturnType<typeof calculateTotals>) => {
     if (!totals) return null;
     // 見積単価（充填・加工／フィルムm単価）は小数第1位で切り上げる。
     const roundUnit = (value: typeof totals.pricePerPiece) => value.toDecimalPlaces(1, Decimal.ROUND_UP);
@@ -1670,14 +1667,17 @@ export default function PrintableQuotationPage({
       0,
     );
     const parsedCopperColorCount = parseDecimal(form.copperColorCount);
-    const copperColorCount = parsedCopperColorCount && parsedCopperColorCount.gte(0)
+    const enteredCopperColorCount = parsedCopperColorCount && parsedCopperColorCount.gte(0)
       ? parsedCopperColorCount
       : purchaseOrder?.colorCount && purchaseOrder.colorCount > 0
         ? D(purchaseOrder.colorCount)
         : D(1);
     const automaticCopperColorUnit = totals.copperColorUnit ?? D(0);
     const copperColorUnit = parseDecimal(form.copperUnitDisplay) ?? savedLine("copperUnitDisplay") ?? automaticCopperColorUnit;
-    const copperAmount = parseDecimal(form.copperAmountDisplay) ?? copperColorUnit.times(copperColorCount);
+    const copperAmount = parseDecimal(form.copperAmountDisplay) ?? copperColorUnit.times(enteredCopperColorCount);
+    // 旧版の履歴で銅版費が0円の場合も、デジタル印刷の銅版数量は0色とする。
+    const copperColorCount = form.printingMethod === "digital" && copperColorUnit.isZero() && copperAmount.isZero()
+      ? D(0) : enteredCopperColorCount;
     const copperUnit = totals.quantity.gt(0) ? copperAmount.div(totals.quantity) : D(0);
     const customQuantity = parseDecimal(form.customQuantity) ?? D(1);
     const customUnit = totals.customUnit;
@@ -1775,7 +1775,22 @@ export default function PrintableQuotationPage({
       tax: tax.toString(),
       grandTotal: grandTotal.toString(),
     };
-  })();
+  };
+  const totals = calculateTotals(form);
+  const shownTotals = calculateShownTotals(form, totals);
+
+  const automaticDigitalSale = () => {
+    // 履歴の保存済み表示値も、自動計算値と一致すれば承認は不要。
+    const automaticForm = {
+      ...form,
+      ...automaticPriceDisplay,
+      setupQuantity: calculationChecklistSnapshot?.setupQuantity ?? "1",
+      customQuantity: "1",
+      copperColorCount: "0",
+    };
+    const automatic = calculateShownTotals(automaticForm, calculateTotals(automaticForm));
+    return automatic ? digitalSalesDisplay(automatic) : null;
+  };
 
   // M-1: グラビア（価格スナップショット付き）はサーバーが自動計算値と照合する。
   // 手入力で単価・金額を変えた場合は発行前に知らせ、自動計算へ戻せるようにする。
@@ -1842,6 +1857,7 @@ export default function PrintableQuotationPage({
         bulkCostPerPiece: draft.bulkCostPerPiece ?? "0",
         customLotCost: draft.customLotCost,
         customQuantity: draft.customQuantity,
+        copperColorCount: draft.copperColorCount ?? (form.printingMethod === "digital" ? "0" : "1"),
         setupCost: draft.setupCost ?? "0",
         setupQuantity: draft.setupQuantity ?? "1",
         filmCostPerPiece: draft.filmCostPerPiece,
@@ -1855,7 +1871,6 @@ export default function PrintableQuotationPage({
           pricingSnapshotJson: JSON.stringify(pricingSnapshot),
           copperPlateCostPerPiece: draft.copperPlateCostPerPiece ?? "0",
           copperPlateCostYen: draft.copperPlateCostYen ?? "0",
-          copperColorCount: draft.copperColorCount ?? "1",
           sascheCandidateId: draft.sascheCandidate?.id ?? "",
           sascheCandidatesJson: JSON.stringify(draft.sascheCandidates ?? []),
           orderPatternCount: draft.orderPatternCount ?? "0",
@@ -2260,6 +2275,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.subtotal ?? "0"));
       return;
     }
+    setSaveError("");
     const copperAmount = D(shownTotals.copperAmount);
     const customAmount = D(shownTotals.customAmount);
     const bulkAmount = D(shownTotals.bulkAmount);
@@ -2302,14 +2318,17 @@ export default function PrintableQuotationPage({
 
   const commitSheetGrandTotal = (raw: string, node: HTMLElement) => {
     const grandTotal = parseDisplayedNumber(raw);
-    const taxRate = parseDecimal(form.taxRatePercent);
-    if (!shownTotals || grandTotal === null || grandTotal.lt(0) || !taxRate || taxRate.lt(0)) {
+    if (!shownTotals || !totals || grandTotal === null || grandTotal.lt(0)) {
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.grandTotal ?? "0"));
       return;
     }
-    const subtotal = grandTotal.div(D(1).plus(taxRate.div(100))).floor();
+    const subtotal = quotationSubtotalFromGrandTotal(grandTotal, totals.taxRate);
+    if (subtotal === null) {
+      rejectInvalidNumber(node, moneyDisplay(shownTotals.grandTotal, form.grandTotalDisplay));
+      setSaveError("この税込合計は設定した税率では入力できません。小計または別の合計金額を入力してください。");
+      return;
+    }
     commitSheetSubtotal(subtotal.toString(), node);
-    applyPatch({ grandTotalDisplay: grandTotal.toString(), taxDisplay: grandTotal.minus(subtotal).toString() });
   };
 
   const commitAdjustment = (raw: string, node: HTMLElement) => {

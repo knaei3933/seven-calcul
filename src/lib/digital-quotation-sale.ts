@@ -27,6 +27,18 @@ export function parseSalesDisplay(value: unknown): Decimal | null {
   return parseDecimal(typeof value === "string" ? value.trim() : value);
 }
 
+export function mismatchedDigitalSalesDisplay(
+  actual: Record<string, unknown>,
+  expected: Record<DisplayField, string>,
+): DisplayField[] {
+  return displayFields.map(([field]) => field).filter((field) => {
+    const value = actual[field];
+    return expected[field] === "-"
+      ? value !== "-" && !parseSalesDisplay(value)?.isZero()
+      : !parseSalesDisplay(value)?.eq(expected[field]);
+  });
+}
+
 export type DigitalQuotationSale = {
   quotationNumber: string;
   validUntil: string;

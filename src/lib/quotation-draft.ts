@@ -241,7 +241,7 @@ export function buildQuotationDraft(
       orderPatternCount: String(result.orderPatternCount ?? 1),
       deliverablePatternLengthM: result.deliverablePatternLengthM ?? "5500",
       recommendedQuantity: result.recommendedQuantity ?? result.quantity,
-    } : {}),
+    } : { copperColorCount: "0" }),
     calculationChecklistSnapshot: buildCalculationChecklistSnapshot(result, {
       quotationNumber: context.quotationNumber,
       customerName: context.customerName,
