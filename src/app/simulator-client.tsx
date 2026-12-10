@@ -29,7 +29,7 @@ import type { GravureRollCostResult } from "@/lib/gravure-roll";
 import type { SascheCandidate } from "@/lib/sasche-gravure";
 
 const MARGIN_OPTIONS = {
-  digital: ["0.4", "0.35", "0.3"],
+  digital: ["0.4", "0.35", "0.3", "0.25"],
   gravure: ["0.3", "0.25", "0.2"],
 } as const;
 type MarginSelection = { option: string; customPercent: string };
@@ -994,6 +994,59 @@ function nonQuantityCalculationJson(input: CalculationInput) {
   return JSON.stringify({ spec: nonQuantitySpec, ...rest });
 }
 
+async function calculateRecommendations(input: CalculationInput) {
+  const request: CalculationInput = {
+    ...input,
+    recommendationMode: true,
+    selectedCandidateId: "",
+    selectedCandidateTargetMargins: input.targetMargins,
+  };
+  const { response, payload } = await postCalculationWithTimeout(request);
+  if (!response.ok) throw new Error(payload.error ?? "calculation_failed");
+  const projection = returnedProjectionFrom(payload);
+  if (projection) {
+    const redacted: RedactedCalculation = {
+      projection,
+      originalRequest: request,
+      request,
+      selectedCandidateId: projection.selectedCandidateId,
+    };
+    return { calculation: null, redacted };
+  }
+  if (
+    !isCostResult(payload.result)
+    || !isCostResult(payload.originalResult)
+    || !Array.isArray(payload.candidates)
+    || payload.candidates.length === 0
+    || !payload.candidates.every(isPrintCandidate)
+  ) {
+    throw new Error("calculation_response_invalid");
+  }
+  const originalResult = payload.originalResult;
+  if (originalResult.printingMethod !== input.printingMethod || payload.result.printingMethod !== input.printingMethod) {
+    throw new Error("calculation_basis_mismatch");
+  }
+  const inputJson = JSON.stringify(input);
+  const requestNonQuantityJson = nonQuantityCalculationJson(input);
+  const calculation: ServerCalculation = {
+    result: originalResult,
+    originalResult,
+    candidates: payload.candidates,
+    inputJson,
+    requestNonQuantityJson,
+    selectedCandidateId: "",
+    originalQuantity: input.quantity,
+    originalSkuQuantities: input.spec.skuQuantities,
+    originalInputJson: inputJson,
+    originalRequestNonQuantityJson: requestNonQuantityJson,
+    originalPrintingMethod: input.printingMethod,
+    calculationRequest: request,
+    originalCalculationRequest: request,
+    pricingSnapshot: issuancePricingSnapshotFromPayload(payload) ?? undefined,
+  };
+  return { calculation, redacted: null };
+}
+
 type HoverInfoProps = {
   label: string;
   testId?: string;
@@ -1081,6 +1134,7 @@ export default function QuotationPage({
     ],
   });
   const [marginSelections, setMarginSelections] = useState(DEFAULT_MARGIN_SELECTIONS);
+  const [selectedPrintingMethod, setSelectedPrintingMethod] = useState<PrintingMethod>(INPUT_PRINTING_METHOD);
   const [parameters, setParameters] = useState<CostParameters>(defaultParameters);
   const [filmUnitPricesTouched, setFilmUnitPricesTouched] = useState(false);
   const [gravureParameters, setGravureParameters] = useState<GravureRollParameters>(() => normalizeGravureParameters(defaultGravureRollParameters()));
@@ -1228,7 +1282,7 @@ export default function QuotationPage({
     : standardSize;
   const activePrintingMethod: PrintingMethod = redactedCalculation
     ? redactedCalculation.projection.printingMethod === "gravure" ? "gravure" : INPUT_PRINTING_METHOD
-    : serverResult?.selectedCandidateId ? serverResult.result.printingMethod : INPUT_PRINTING_METHOD;
+    : selectedPrintingMethod;
   const marginSelection = marginSelections[activePrintingMethod];
   const effectiveMargin = marginRate(marginSelection);
   const marginValid = Number(effectiveMargin) > 0 && Number(effectiveMargin) < 1;
@@ -1287,7 +1341,7 @@ export default function QuotationPage({
     && isNonNegativeDecimalInput(form.bulkPrice)
     && (!chamberConfigActive || chamberFillsValid)
     && positiveParameters(effectiveParameters)
-    && (form.printingMethod !== "gravure" || positiveGravureParameters(normalizedGravureParameters))
+    && (activePrintingMethod !== "gravure" || positiveGravureParameters(normalizedGravureParameters))
     && skuQuantitiesValid;
   const blocker = !skuInputsReady || !skuQuantitiesValid || dimensionMismatch || !marginValid || !positive || !kMasterReady;
 
@@ -1384,31 +1438,38 @@ export default function QuotationPage({
     gravureParameters: normalizedGravureParameters,
   }), [spec, form.quantity, activePrintingMethod, targetMarginList, requestParameters, normalizedGravureParameters]);
 
-  const calculationInputJson = useMemo(() => JSON.stringify(calculationInput), [calculationInput]);
-  const selectedRecommendationForStale = serverResult?.selectedCandidateId
+  const basisTargetMargins = targetMarginsForPrintingMethod(INPUT_PRINTING_METHOD, marginRate(marginSelections[INPUT_PRINTING_METHOD]));
+  const basisCalculationInput: CalculationInput = {
+    ...calculationInput,
+    printingMethod: INPUT_PRINTING_METHOD,
+    targetMargins: basisTargetMargins,
+  };
+  const basisInputJson = JSON.stringify(basisCalculationInput);
+  const selectedRecommendation = serverResult?.selectedCandidateId
     ? serverResult.candidates.find((candidate) => candidate.id === serverResult.selectedCandidateId) ?? null
     : null;
   const nonQuantityInput = nonQuantityCalculationJson(calculationInput);
   // Selecting a candidate makes its manufacturable plan the new input basis.
   // The original quantity remains available for the "return to original input"
   // card, but the left-side form follows the selected plan quantity.
-  const selectedQuantitiesMatchForm = !selectedRecommendationForStale || (
-    D(form.quantity).eq(D(selectedRecommendationForStale.adjustedQuantity))
+  const selectedQuantitiesMatchForm = !selectedRecommendation || (
+    D(form.quantity).eq(D(selectedRecommendation.adjustedQuantity))
     && form.skus.every((sku, index) => (
-      D(sku.quantity).eq(D(selectedRecommendationForStale.adjustedSkuQuantities[index] ?? selectedRecommendationForStale.adjustedQuantity))
+      D(sku.quantity).eq(D(selectedRecommendation.adjustedSkuQuantities[index] ?? selectedRecommendation.adjustedQuantity))
     ))
   );
   const staleResult = serverResult !== null && (
-    selectedRecommendationForStale
+    selectedRecommendation
       ? !selectedQuantitiesMatchForm || serverResult.requestNonQuantityJson !== nonQuantityInput
-      : serverResult.inputJson !== calculationInputJson
+      : serverResult.inputJson !== basisInputJson
   );
   const previousCandidateMargins = serverResult?.calculationRequest?.selectedCandidateTargetMargins;
-  const repriceSelectedCandidate = selectedRecommendationForStale && selectedQuantitiesMatchForm && previousCandidateMargins
-    && (marginSelection.option === "custom" || staleResult)
-    && serverResult?.requestNonQuantityJson === nonQuantityCalculationJson({
-      ...calculationInput, targetMargins: previousCandidateMargins,
-    });
+  const repriceSelectedCandidate = selectedRecommendation && selectedQuantitiesMatchForm && (
+    !staleResult || (previousCandidateMargins && serverResult?.requestNonQuantityJson === nonQuantityCalculationJson({
+      ...calculationInput,
+      targetMargins: previousCandidateMargins,
+    }))
+  );
 
   const writeChecklistSnapshot = useCallback((
     result: CostResult,
@@ -1460,11 +1521,16 @@ export default function QuotationPage({
     localStorage.setItem("pouch-current-checklist-snapshot-persistent-v1", checklistSnapshotJson);
   }, [effectiveParameters, effectiveSize, form.bulkPrice, form.lengthMm, form.setupCost, form.setupQuantity, form.skus, form.widthMm, normalizedGravureParameters, parameters.lossRate]);
 
-  const selectCandidate = async (candidate: PrintCandidate, reprice = false) => {
-    if (!serverResult || pending || selecting) return;
+  const selectCandidate = async (
+    candidate: PrintCandidate,
+    reprice = false,
+    refreshedBasis?: ServerCalculation,
+  ) => {
+    const basis = refreshedBasis ?? serverResult;
+    if (!basis || (!refreshedBasis && (pending || selecting))) return;
     // Candidate selection is a review step. Navigation to /quote is always
     // explicit; both full and redacted responses must remain on this route.
-    if (!reprice && serverResult.selectedCandidateId === candidate.id) {
+    if (!reprice && basis.selectedCandidateId === candidate.id) {
       setRecommendationModalOpen(false);
       return;
     }
@@ -1475,8 +1541,6 @@ export default function QuotationPage({
     setCalculationError(null);
     setSelectionError(null);
     try {
-      const originalPrintingMethod = INPUT_PRINTING_METHOD;
-      const basisTargetMargins = targetMarginsForPrintingMethod(originalPrintingMethod, marginRate(marginSelections[originalPrintingMethod]));
       const candidateTargetMargins = targetMarginsForPrintingMethod(candidate.printingMethod, marginRate(marginSelections[candidate.printingMethod]));
       // Candidate IDs are generated from the original calculation basis. Sending
       // the currently selected route would regenerate a different candidate set
@@ -1484,13 +1548,13 @@ export default function QuotationPage({
       // After a candidate is selected, the form follows that candidate's plan
       // quantity. Candidate IDs are still generated from the original request,
       // so route switching must continue to send that original basis.
-      const basisCalculationInput = {
-        ...(serverResult.originalCalculationRequest ?? calculationInput),
-        printingMethod: originalPrintingMethod,
+      const candidateBasis = {
+        ...(basis.originalCalculationRequest ?? basisCalculationInput),
+        printingMethod: INPUT_PRINTING_METHOD,
         targetMargins: basisTargetMargins,
       };
       const calculationRequest: CalculationInput = {
-        ...basisCalculationInput,
+        ...candidateBasis,
         recommendationMode: true,
         selectedCandidateId: candidate.id,
         selectedCandidateTargetMargins: candidateTargetMargins,
@@ -1507,7 +1571,7 @@ export default function QuotationPage({
         setRedactedCompareOpen(false);
         setRedactedCalculation({
           projection: returnedProjection,
-          originalRequest: basisCalculationInput,
+          originalRequest: candidateBasis,
           request: calculationRequest,
           selectedCandidateId: candidate.id,
         });
@@ -1567,21 +1631,22 @@ export default function QuotationPage({
       const candidateNonQuantityJson = nonQuantityCalculationJson(candidateCalculationInput);
       setRecommendationModalOpen(false);
       setShortagePlansOpen(selectingShortageReference);
+      setSelectedPrintingMethod(activeResult.printingMethod);
       setServerResult({
         result: activeResult,
         originalResult,
         candidates,
-        inputJson: JSON.stringify(basisCalculationInput),
+        inputJson: JSON.stringify(candidateBasis),
         requestNonQuantityJson: candidateNonQuantityJson,
         selectedCandidateId: candidate.id,
-        originalQuantity: serverResult.originalQuantity ?? form.quantity,
-        originalSkuQuantities: serverResult.originalSkuQuantities ?? form.skus.map((sku) => sku.quantity),
-        originalInputJson: serverResult.originalInputJson ?? serverResult.inputJson,
-        originalRequestNonQuantityJson: serverResult.originalRequestNonQuantityJson ?? serverResult.requestNonQuantityJson,
-        originalPrintingMethod,
+        originalQuantity: basis.originalQuantity ?? form.quantity,
+        originalSkuQuantities: basis.originalSkuQuantities ?? form.skus.map((sku) => sku.quantity),
+        originalInputJson: basis.originalInputJson ?? basis.inputJson,
+        originalRequestNonQuantityJson: basis.originalRequestNonQuantityJson ?? basis.requestNonQuantityJson,
+        originalPrintingMethod: INPUT_PRINTING_METHOD,
         calculationRequest,
-        originalCalculationRequest: serverResult.originalCalculationRequest ?? serverResult.calculationRequest,
-        pricingSnapshot: pricingSnapshot ?? serverResult.pricingSnapshot,
+        originalCalculationRequest: basis.originalCalculationRequest ?? basis.calculationRequest,
+        pricingSnapshot: pricingSnapshot ?? basis.pricingSnapshot,
       });
       setForm((old) => ({
         ...old,
@@ -1620,7 +1685,8 @@ export default function QuotationPage({
           code: mappedError.code,
           message: candidateSelectionErrorMessage(mappedError.code),
         };
-        setSelectionError(displayError);
+        if (reprice || refreshedBasis) setCalculationError(displayError);
+        else setSelectionError(displayError);
         window.dispatchDebugError?.(displayError.code);
       }
     } finally {
@@ -1635,7 +1701,7 @@ export default function QuotationPage({
     if (!serverResult) return;
     // When the input-basis card is already selected, clicking it is a toggle:
     // collapse the candidate list just like clicking another selected card.
-    if (!serverResult.selectedCandidateId) {
+    if (!serverResult.selectedCandidateId && activePrintingMethod === INPUT_PRINTING_METHOD) {
       setRecommendationModalOpen(false);
       return;
     }
@@ -1651,6 +1717,7 @@ export default function QuotationPage({
       })),
     }));
     setRecommendationModalOpen(false);
+    setSelectedPrintingMethod(INPUT_PRINTING_METHOD);
     setServerResult({
       ...serverResult,
       result: serverResult.originalResult,
@@ -1899,87 +1966,46 @@ export default function QuotationPage({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (blocker) return;
-    if (repriceSelectedCandidate && selectedRecommendationForStale) {
-      await selectCandidate(selectedRecommendationForStale, true);
+    if (blocker || selecting) return;
+    if (repriceSelectedCandidate && selectedRecommendation) {
+      await selectCandidate(selectedRecommendation, true);
       return;
     }
     const requestOrder = ++requestOrderRef.current;
     setPending(true);
     setCalculationError(null);
-    setServerResult(null);
+    if (!selectedRecommendation) setServerResult(null);
     setRedactedCalculation(null);
     try {
-      const requestedPrintingMethod = INPUT_PRINTING_METHOD;
-      const requestedTargetMargins = targetMarginsForPrintingMethod(requestedPrintingMethod, marginRate(marginSelections[requestedPrintingMethod]));
-      const baseCalculationInput = {
-        ...calculationInput,
-        printingMethod: requestedPrintingMethod,
-        targetMargins: requestedTargetMargins,
-      };
-      const requestedInputJson = JSON.stringify(baseCalculationInput);
-      const requestedNonQuantityJson = nonQuantityCalculationJson(baseCalculationInput);
-      const calculationRequest: CalculationInput = {
-        ...baseCalculationInput,
-        recommendationMode: true,
-        selectedCandidateId: "",
-        selectedCandidateTargetMargins: requestedTargetMargins,
-      };
-      const { response, payload } = await postCalculationWithTimeout(calculationRequest);
-      if (!response.ok) throw new Error(payload.error ?? "calculation_failed");
+      // Candidate IDs are based on the original quantities. Keep that basis
+      // while refreshing a film plan if the user has left its quantities alone.
+      const previousCandidate = selectedQuantitiesMatchForm ? selectedRecommendation : null;
+      const originalRequest = serverResult?.originalCalculationRequest;
+      const replayBasis = previousCandidate && originalRequest ? {
+        ...basisCalculationInput,
+        quantity: originalRequest.quantity,
+        spec: { ...basisCalculationInput.spec, skuQuantities: originalRequest.spec.skuQuantities },
+      } : basisCalculationInput;
+      let refreshed = await calculateRecommendations(replayBasis);
       if (requestOrder !== requestOrderRef.current) return;
-      const projection = returnedProjectionFrom(payload);
-      if (projection) {
-        setCalculationError(null);
-        setRedactedCalculation({
-          projection,
-          originalRequest: calculationRequest,
-          request: calculationRequest,
-          selectedCandidateId: projection.selectedCandidateId,
-        });
-        setCalculatedAt(new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
-        return;
+      if (refreshed.calculation && previousCandidate) {
+        const sameCandidate = refreshed.calculation.candidates.find((candidate) => candidate.id === previousCandidate.id
+          && candidate.route === previousCandidate.route);
+        if (sameCandidate) {
+          await selectCandidate(sameCandidate, false, refreshed.calculation);
+          return;
+        }
+        if (JSON.stringify(replayBasis) !== basisInputJson) {
+          refreshed = await calculateRecommendations(basisCalculationInput);
+          if (requestOrder !== requestOrderRef.current) return;
+        }
       }
-      if (
-        !isCostResult(payload.result)
-        || !isCostResult(payload.originalResult)
-        || !Array.isArray(payload.candidates)
-        || payload.candidates.length === 0
-        || !payload.candidates.every(isPrintCandidate)
-      ) {
-        throw new Error("calculation_response_invalid");
+      setServerResult(refreshed.calculation);
+      setRedactedCalculation(refreshed.redacted);
+      setRecommendationModalOpen(Boolean(refreshed.calculation));
+      if (refreshed.calculation?.result.printingMethod === activePrintingMethod) {
+        writeChecklistSnapshot(refreshed.calculation.result);
       }
-      const originalResult: CostResult = payload.originalResult;
-      if (
-        originalResult.printingMethod !== requestedPrintingMethod
-        || payload.result.printingMethod !== requestedPrintingMethod
-      ) {
-        throw new Error("calculation_basis_mismatch");
-      }
-      // With no candidate selected, even a malformed/mock response must not
-      // replace the customer's digital input basis with an active candidate.
-      const selectedResult: CostResult = originalResult;
-      const candidates: PrintCandidate[] = payload.candidates;
-      const pricingSnapshot = issuancePricingSnapshotFromPayload(payload);
-      setCalculationError(null);
-      setRecommendationModalOpen(candidates.length > 0);
-      setServerResult({
-        result: selectedResult,
-        originalResult,
-        candidates,
-        inputJson: requestedInputJson,
-        requestNonQuantityJson: requestedNonQuantityJson,
-        selectedCandidateId: "",
-        originalQuantity: form.quantity,
-        originalSkuQuantities: form.skus.map((sku) => sku.quantity),
-        originalInputJson: requestedInputJson,
-        originalRequestNonQuantityJson: requestedNonQuantityJson,
-        originalPrintingMethod: requestedPrintingMethod,
-        calculationRequest,
-        originalCalculationRequest: calculationRequest,
-        pricingSnapshot: pricingSnapshot ?? undefined,
-      });
-      writeChecklistSnapshot(selectedResult);
       setCalculatedAt(new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
     } catch (error) {
       if (requestOrder === requestOrderRef.current) {
@@ -1993,7 +2019,10 @@ export default function QuotationPage({
   };
 
   // 조건変更後は自動試算を見せず、必ずサーバー再計算結果へ切り替える。
-  const resultShown: CostResult | null = staleResult ? null : serverResult?.result ?? null;
+  const resultShown = !staleResult && serverResult?.result.printingMethod === activePrintingMethod
+    ? serverResult.result
+    : null;
+  const needsCandidateSelection = !staleResult && serverResult !== null && !resultShown;
   const initialUnitCostPerPiece = resultShown
     ? D(resultShown.costPerPieceComponents.fixedLot)
       .plus(resultShown.costPerPieceComponents.custom)
@@ -2007,9 +2036,12 @@ export default function QuotationPage({
       .plus(resultShown.costPerPieceComponents.variableProcessing)
       .toString()
     : "0";
-  const resultPrintingMethod: PrintingMethod = resultShown?.printingMethod ?? form.printingMethod;
-  const hasCurrentRecommendationCandidates = !staleResult && (serverResult?.candidates.length ?? 0) > 0;
-  const showPrintingMethodSelector = !hasCurrentRecommendationCandidates;
+  const resultPrintingMethod = activePrintingMethod;
+  const calculateLabel = pending ? "計算中..."
+    : repriceSelectedCandidate ? "選択したプランを再計算"
+    : staleResult ? "再計算して候補を見る"
+    : serverResult ? "候補を再取得"
+    : "フィルム候補を探す";
   const quotationPreview = useMemo(
     () => resultShown && marginValid ? calculateAutomaticQuotation(resultShown, effectiveMargin) : null,
     [effectiveMargin, marginValid, resultShown],
@@ -2028,9 +2060,6 @@ export default function QuotationPage({
   }, [resultShown]);
   // 選択したD/K/Y候補をそのまま見積ドラフトへ引き継ぐ。未選択時は入力値基準。
   const quotationDraftResult = resultShown;
-  const selectedRecommendation = serverResult?.selectedCandidateId
-    ? serverResult.candidates.find((candidate) => candidate.id === serverResult.selectedCandidateId) ?? null
-    : null;
   const selectedShortageReference = Boolean(selectedRecommendation && !selectedRecommendation.isFulfilling);
   const fulfillingRecommendationCandidates = serverResult?.candidates.filter((candidate) => candidate.isFulfilling) ?? [];
   const shortageRecommendationCandidates = serverResult?.candidates.filter((candidate) => (
@@ -2040,8 +2069,8 @@ export default function QuotationPage({
     isNearTargetShortage(candidate)
   )) ?? [];
   const shortagePlansVisible = shortagePlansOpen || selectedShortageReference;
-  const isInputBasisSelection = !serverResult?.selectedCandidateId
-    || serverResult.selectedCandidateId === INPUT_BASIS_SELECTION_ID;
+  const isInputBasisSelection = activePrintingMethod === INPUT_PRINTING_METHOD
+    && (!serverResult?.selectedCandidateId || serverResult.selectedCandidateId === INPUT_BASIS_SELECTION_ID);
   const originalResult = serverResult?.originalResult;
   const inputBasisEquivalentCandidate = originalResult
     ? serverResult?.candidates.find((candidate) => sameFilmPlanAsInput(candidate, originalResult)) ?? null
@@ -2151,13 +2180,13 @@ export default function QuotationPage({
   }, [effectiveMargin, effectiveSize, form.connected, form.lengthMm, form.printingMethod, form.skus, form.widthMm, normalizedGravureParameters, parameters.lossRate, quotationDraftResult, selectedRecommendation]); // eslint-disable-line react-hooks/exhaustive-deps -- effectiveSizeはform寸法から派生するため二重依存を避ける。
 
   useEffect(() => {
-    if (!serverResult || !staleResult) return;
+    if (!serverResult || (!staleResult && !needsCandidateSelection)) return;
     sessionStorage.removeItem(QUOTATION_DRAFT_KEY);
     // 利益率だけ未再計算の場合は、より具体的な案内（margin-not-recalculated）を残す。
     if (sessionStorage.getItem(SIMULATOR_STALE_STATUS_KEY) !== "margin-not-recalculated") {
       sessionStorage.setItem(SIMULATOR_STALE_STATUS_KEY, "input-changed");
     }
-  }, [serverResult, staleResult]);
+  }, [needsCandidateSelection, serverResult, staleResult]);
 
 
   useEffect(() => {
@@ -2666,7 +2695,7 @@ export default function QuotationPage({
                       />
                     </label>
                   ))}
-                  {resultPrintingMethod === "gravure" ? (
+                  {group.title === "フィルム" && resultPrintingMethod === "gravure" ? (
                     <fieldset className="parameter-group" data-testid="gravure-parameters">
                       <legend>グラビアロール</legend>
                       {kMasterApplied ? <p className="badge active" data-testid="k-master-applied">マスター適用中</p> : null}
@@ -2768,7 +2797,7 @@ export default function QuotationPage({
 	            <div className="result-header" data-testid="server-result" data-state={staleResult ? "stale" : pending ? "calculating" : serverResult ? "calculated" : "not_calculated"}>
 	              <h2 id="result-title">原価・利益試算</h2>
 	              <span className="result-status">
-	                <span>{pending ? "計算中" : staleResult ? "再計算が必要" : serverResult ? `サーバー計算済み ${calculatedAt ?? ""}` : "サーバー再計算待ち"}</span>
+		                <span>{pending ? "計算中" : staleResult ? "再計算が必要" : needsCandidateSelection ? "調達プラン選択待ち" : serverResult ? `サーバー計算済み ${calculatedAt ?? ""}` : "サーバー再計算待ち"}</span>
 	              </span>
             </div>
             {calculationError ? (
@@ -2776,7 +2805,14 @@ export default function QuotationPage({
                 {calculationError.message}
               </p>
             ) : null}
-            {!resultShown ? <div className="empty">「サーバーで再計算する」を実行すると結果を表示します。</div> : pending ? <div className="skeleton" aria-live="polite"><div /><div style={{ width: "70%" }} /><div style={{ width: "45%" }} /></div> : (
+            {needsCandidateSelection ? (
+              <div className="empty" data-testid="candidate-selection-required">
+                <p>現在の条件で使う調達プランを選んでください。</p>
+                <button type="button" className="button secondary small" onClick={() => setRecommendationModalOpen(true)}>
+                  フィルム候補を見る
+                </button>
+              </div>
+            ) : !resultShown ? <div className="empty">「サーバーで再計算する」を実行すると結果を表示します。</div> : pending ? <div className="skeleton" aria-live="polite"><div /><div style={{ width: "70%" }} /><div style={{ width: "45%" }} /></div> : (
               <>
                 <p className="total-label">
                   {serverResult?.selectedCandidateId
@@ -3198,7 +3234,7 @@ export default function QuotationPage({
           </section>
           <section className="panel" aria-labelledby="validation-title">
             <h2 id="validation-title">検証・出力プレビュー</h2>
-            <div className={staleResult ? "quote-sheet provisional-quote stale-result" : "quote-sheet provisional-quote"}>
+            <div className="quote-sheet provisional-quote">
               <h3>お見積書（プレビュー）</h3>
               <p className="help">宛先・発行日・有効期限はSeven書式確定後に設定します。</p>
               {selectedShortageReference ? (
@@ -3206,7 +3242,7 @@ export default function QuotationPage({
                   数量調整プラン中です。左側発注数量とこの予告票は {formatNumber(resultShown?.quantity ?? form.quantity)} 枚基準です。元の数量が必要な場合は「元の数量へ戻る」を使用してください。
                 </p>
               ) : null}
-              <dl>
+              <dl className={staleResult ? "stale-result" : undefined}>
                 <div>
                   <dt>品名</dt><dd>パウチ製品</dd>
                 </div>
@@ -3276,7 +3312,7 @@ export default function QuotationPage({
 	                data-state={staleResult ? "needs-recalc" : "current"}
 	                disabled={blocker || pending || !kMasterReady}
 	              >
-		                {pending ? "計算中..." : repriceSelectedCandidate ? "選択したプランを再計算" : staleResult ? "再計算して候補を見る" : serverResult ? "候補を再取得" : "フィルム候補を探す"}
+			                {calculateLabel}
 	              </button>
                 {resultShown ? (
                   <button
@@ -3303,7 +3339,7 @@ export default function QuotationPage({
 	              data-state={staleResult ? "needs-recalc" : "current"}
 	              disabled={blocker || pending || !kMasterReady}
 	            >
-	              {pending ? "計算中..." : staleResult ? "再計算して候補を見る" : serverResult ? "候補を再取得" : "フィルム候補を探す"}
+		              {calculateLabel}
 	            </button>
 	            {resultShown ? (
 	              <button

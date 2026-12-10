@@ -4,11 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuotationPage from "@/app/simulator-client";
 import QuotePage from "@/app/quote/quote-client";
-import { calculatePouchCost, type CostResult } from "@/lib/calculation";
+import { calculatePouchCost, type CalculationInput, type CostResult } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
 import { defaultGravureRollParameters } from "@/lib/gravure-roll";
 import { QUOTATION_DRAFT_KEY } from "@/lib/quotation-draft";
+import { calculateAutomaticQuotation } from "@/lib/quotation-pricing";
 import { SIMULATOR_STALE_STATUS_KEY } from "@/lib/quotation-shared";
+import { formatCurrency } from "@/lib/serialization";
 import type { PouchSpec } from "@/lib/types";
 import type { PrintCandidate } from "@/lib/print-recommendation";
 
@@ -212,6 +214,85 @@ describe("quotation UI", () => {
     await waitFor(() => expect(JSON.parse(sessionStorage.getItem(QUOTATION_DRAFT_KEY) ?? "null")).toMatchObject({
       printingMethod: "digital", targetMargin: "0.355",
     }));
+  });
+
+  it.each([
+    { method: "gravure", option: "custom", rate: "0.35" },
+    { method: "gravure", option: "preset", rate: "0.25" },
+    { method: "digital", option: "custom", rate: "0.35" },
+    { method: "digital", option: "preset", rate: "0.25" },
+  ])("keeps the $method $option margin $rate when a film price changes", async ({ method, option, rate }) => {
+    const user = userEvent.setup();
+    let result: CostResult;
+    const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as CalculationInput;
+      result = calculatePouchCost(request);
+      const originalResult = request.selectedCandidateId
+        ? calculatePouchCost({ ...request, selectedCandidateId: "" })
+        : result;
+      return Response.json({ result, originalResult, candidates: result.recommendationCandidates });
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(<QuotationPage />);
+    if (method === "gravure") {
+      await user.click(screen.getByRole("radio", { name: "利益率 30%" }));
+      fireEvent.change(screen.getByLabelText("発注数量 (枚)"), { target: { value: "50000" } });
+    }
+    const calculate = screen.getByTestId("calculate-desktop");
+    await user.click(calculate);
+    const modal = await screen.findByTestId("recommendation-modal");
+    if (method === "gravure") {
+      const roll = within(modal).getAllByRole("button", { name: /K \/ 韓国輸入/ }).find((button) => !button.hasAttribute("disabled"))!;
+      await user.click(roll);
+      await waitFor(() => expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("グラビア印刷"));
+    } else {
+      await user.click(within(modal).getByTestId("recommendation-modal-close"));
+    }
+
+    const radioName = option === "custom" ? "利益率 カスタム" : "利益率 25%";
+    await user.click(screen.getByRole("radio", { name: radioName }));
+    if (option === "custom") {
+      const marginInput = screen.getByLabelText("カスタム利益率 (%)");
+      await user.clear(marginInput);
+      await user.type(marginInput, "35");
+      expect(marginInput).toHaveFocus();
+      expect(marginInput).toHaveValue("35");
+      if (method === "gravure") {
+        await user.click(calculate);
+        await waitFor(() => expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "calculated"));
+      }
+    }
+
+    const total = screen.getByTestId("customer-total");
+    const priorTotal = total.textContent;
+    expect(priorTotal).toBe(formatCurrency(calculateAutomaticQuotation(result!, rate)!.subtotal.toString(), 0));
+    await user.click(within(screen.getByTestId("parameters")).getByText("計算パラメータ調整"));
+    const filmPrice = method === "gravure"
+      ? within(screen.getAllByTestId("gravure-parameters")[0]).getByLabelText("印刷単価 (円/m)")
+      : screen.getByLabelText("570mm以下 500m帯 単価 (円/m)");
+    await user.clear(filmPrice);
+    expect(filmPrice).toHaveFocus();
+    const newPrice = method === "gravure" ? "3.5" : "350";
+    await user.type(filmPrice, newPrice);
+    expect(filmPrice).toHaveValue(newPrice);
+    expect(screen.getByRole("radio", { name: radioName })).toBeChecked();
+    expect(screen.getByTestId("input-summary")).toHaveTextContent(method === "gravure" ? "グラビア印刷" : "デジタル印刷");
+    expect(total.textContent).toBe("-");
+
+    await user.click(calculate);
+    await waitFor(() => expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "calculated"));
+    expect(screen.getByRole("radio", { name: radioName })).toBeChecked();
+    if (option === "custom") expect(screen.getByLabelText("カスタム利益率 (%)")).toHaveValue("35");
+    const request = JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body)) as CalculationInput;
+    expect(method === "gravure" ? request.selectedCandidateTargetMargins : request.targetMargins).toContain(rate);
+    expect(result!.printingMethod).toBe(method);
+    expect(total.textContent).toBe(formatCurrency(calculateAutomaticQuotation(result!, rate)!.subtotal.toString(), 0));
+    expect(total.textContent).not.toBe(priorTotal);
+    expect(total.textContent).not.toBe(formatCurrency(calculateAutomaticQuotation(result!, "0.3")!.subtotal.toString(), 0));
+    expect(JSON.parse(sessionStorage.getItem(QUOTATION_DRAFT_KEY) ?? "null")).toMatchObject({
+      printingMethod: method,
+      targetMargin: rate,
+    });
   });
 
   it("does not calculate automatically before server recalculation", async () => {
@@ -599,7 +680,7 @@ describe("quotation UI", () => {
     expect(screen.queryByLabelText("利益率 40%")).not.toBeInTheDocument();
   });
 
-  it("restores the original printing method and target margin when returning from a candidate", async () => {
+  it("recalculates the active printing method and restores its chosen margin after a round trip", async () => {
     const user = userEvent.setup();
     render(<QuotationPage />);
     const input = {
@@ -646,6 +727,7 @@ describe("quotation UI", () => {
 	    expect(screen.getByTestId("cost-copper")).toHaveTextContent("4色分を別計上");
 	    expect(screen.getByTestId("cost-copper")).not.toHaveTextContent("PDF掲載金額に12%適用");
 	    expect(screen.getByTestId("cost-copper")).not.toHaveTextContent("12%販売マージン");
+	    await user.click(screen.getByLabelText("利益率 25%"));
 
 	    await waitFor(() => expect(screen.getByTestId("candidate-recompare")).toBeEnabled());
     await user.click(screen.getByTestId("candidate-recompare"));
@@ -660,23 +742,24 @@ describe("quotation UI", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Y \/ 国内調達/ })).toBeVisible());
     await user.click(within(screen.getByTestId("recommendation-modal")).getByRole("button", { name: /Y \/ 国内調達/ }));
     await waitFor(() => expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("選択候補（グラビア印刷）"));
-    expect(screen.getByLabelText("利益率 30%")).toBeChecked();
+	    expect(screen.getByLabelText("利益率 25%")).toBeChecked();
 
+    const callsBeforeRecalculation = fetchMock.mock.calls.length;
     await waitFor(() => expect(screen.getByTestId("calculate-desktop")).toBeEnabled());
     await user.click(screen.getByTestId("calculate-desktop"));
-    await waitFor(() => expect(screen.queryByTestId("active-candidate-note")).not.toBeInTheDocument());
-    expect(screen.getByTestId("input-summary")).toHaveTextContent("デジタル印刷");
-    expect(within(screen.getByTestId("input-basis-card")).getByText("選択中")).toBeInTheDocument();
-    expect(screen.getByLabelText("利益率 40%")).toBeChecked();
-    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3);
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(callsBeforeRecalculation + 1));
+    expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("グラビア印刷");
+    expect(screen.getByLabelText("利益率 25%")).toBeChecked();
     const recalculationBasis = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body));
-    expect(recalculationBasis.printingMethod).toBe("digital");
-    expect(recalculationBasis.selectedCandidateId).toBe("");
+    expect(recalculationBasis).toMatchObject({
+      printingMethod: "digital",
+      selectedCandidateId: expect.stringMatching(/^Y-/),
+      selectedCandidateTargetMargins: expect.arrayContaining(["0.25"]),
+    });
 
-    await user.click(screen.getByTestId("candidate-recompare"));
-    await waitFor(() => expect(screen.getByTestId("input-summary")).toHaveTextContent("デジタル印刷"));
+    await user.click(screen.getByRole("button", { name: "元の数量へ戻る" }));
+    expect(screen.getByTestId("input-summary")).toHaveTextContent("デジタル印刷");
     expect(screen.getByLabelText("利益率 40%")).toBeChecked();
-    expect(screen.getByLabelText("利益率 30%")).not.toBeChecked();
   });
 
   it("shows all-in comparison and overproduction risk for the first-time audit case", async () => {
@@ -897,7 +980,7 @@ describe("quotation UI", () => {
       quantity: "50000", printingMethod: "digital" as const,
       parameters: defaultParameters, gravureParameters: defaultGravureRollParameters(),
     };
-    const originalTargetMargins = ["0.3", "0.35", "0.4", "0.42"];
+    const originalTargetMargins = ["0.25", "0.3", "0.35", "0.4", "0.42"];
     const originalCalculation = calculatePouchCost({
       ...input,
       targetMargins: originalTargetMargins,
@@ -1065,7 +1148,7 @@ describe("quotation UI", () => {
       quantity: "50000", printingMethod: "digital" as const,
       parameters: defaultParameters, gravureParameters: defaultGravureRollParameters(),
     };
-    const targetMargins = ["0.3", "0.35", "0.4"];
+    const targetMargins = ["0.25", "0.3", "0.35", "0.4"];
     const originalCalculation = calculatePouchCost({
       ...input,
       targetMargins,
@@ -1426,7 +1509,7 @@ describe("quotation UI", () => {
     expect(screen.queryByTestId("bulk-usage")).not.toBeInTheDocument();
   });
 
-  it("stale recalculation sends an empty selected candidate ID and reopens recommendations", async () => {
+  it("retains the gravure margin while new product inputs require another film plan", async () => {
     const { user, fetch } = await openCandidateModal();
     const modal = screen.getByTestId("recommendation-modal");
     await user.click(within(modal).getByTestId("recommendation-modal-close"));
@@ -1438,14 +1521,27 @@ describe("quotation UI", () => {
     await user.click(within(reopened).getByRole("button", { name: /Y \/ 国内調達/ }));
     await waitFor(() => expect(screen.getByTestId("active-candidate-note")).toHaveTextContent("選択候補（グラビア印刷）"));
 
+    await user.click(screen.getByLabelText("利益率 25%"));
+    await user.selectOptions(screen.getByLabelText("サイズ"), "round-60x80");
+    await user.click(screen.getByRole("radio", { name: "2連" }));
     fireEvent.change(screen.getByLabelText("発注数量 (枚)"), { target: { value: "50001" } });
+    expect(screen.getByLabelText("利益率 25%")).toBeChecked();
     expect(screen.getByTestId("server-result")).toHaveAttribute("data-state", "stale");
     expect(screen.getByTestId("calculate-desktop")).toHaveTextContent("再計算して候補を見る");
     await user.click(screen.getByTestId("calculate-desktop"));
 
     await waitFor(() => expect(screen.getByTestId("recommendation-modal")).toBeInTheDocument());
     const staleBody = JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body));
-    expect(staleBody.selectedCandidateId).toBe("");
+    expect(staleBody).toMatchObject({
+      spec: { sizeKey: "round-60x80", connectedChambers: 2 },
+      quantity: "50001",
+      selectedCandidateId: "",
+    });
+    expect(screen.getByLabelText("利益率 25%")).toBeChecked();
+    expect(screen.getByTestId("input-summary")).toHaveTextContent("グラビア印刷");
+    expect(screen.getByTestId("candidate-selection-required")).toBeInTheDocument();
+    expect(screen.getByTestId("customer-total").textContent).toBe("-");
+    expect(sessionStorage.getItem(QUOTATION_DRAFT_KEY)).toBeNull();
   });
 
   it("supports per-SKU pouch quantities and blocks when the sum differs from the order quantity", async () => {
