@@ -34,6 +34,27 @@ export const GRAVURE_SALES_LINE_FIELDS = [
   ["filmAmountDisplay", "filmAmount"],
 ] as const;
 export type GravureSalesLineField = (typeof GRAVURE_SALES_LINE_FIELDS)[number][0];
+
+export function quotationLineTotal(lines: {
+  fillingAmount: Decimal;
+  bulkAmount: Decimal;
+  setupAmount: Decimal;
+  filmAmount: Decimal;
+  copperAmount: Decimal;
+  customAmount: Decimal;
+}): Decimal {
+  return lines.fillingAmount.plus(lines.bulkAmount).plus(lines.setupAmount)
+    .plus(lines.filmAmount).plus(lines.copperAmount).plus(lines.customAmount);
+}
+
+export function roundQuotationFilmAmount(unit: Decimal, length: Decimal): Decimal {
+  return unit.times(length).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+}
+
+export function quotationSalesTax(subtotal: Decimal, taxRate: Decimal): Decimal {
+  return subtotal.times(taxRate).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+}
+
 const PRICE_STEP = D("0.1");
 const MAX_ALLOCATION_STEPS = 200_000;
 
@@ -390,17 +411,17 @@ export function calculateAutomaticQuotation(
       : D(0);
   }
 
-  const filmAmount = filmMeterUnit.times(filmOrderLength).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+  const filmAmount = roundQuotationFilmAmount(filmMeterUnit, filmOrderLength);
   const fillingAmount = fillingUnit.times(quantity);
   const customAmount = customUnit.times(customQuantity);
   const setupAmount = setupSaleTotal;
   const filmPouchUnit = quantity.gt(0) ? filmAmount.div(quantity) : D(0);
-  const lineTotal = fillingAmount.plus(bulkAmount).plus(setupAmount).plus(filmAmount).plus(copperAmount).plus(customAmount);
+  const lineTotal = quotationLineTotal({ fillingAmount, bulkAmount, setupAmount, filmAmount, copperAmount, customAmount });
   // パウチ本体単価は充填・加工＋フィルムのみ。独立ライン（バルク／セットアップ／金型／銅版）は含めない。
   const pouchPricePerPiece = quantity.gt(0)
     ? fillingAmount.plus(filmAmount).div(quantity)
     : D(0);
-  const displayedTax = lineTotal.times(taxRate).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
+  const displayedTax = quotationSalesTax(lineTotal, taxRate);
   const displayedGrandTotal = lineTotal.plus(displayedTax);
   const displayedPricePerPiece = quantity.gt(0) ? lineTotal.div(quantity) : D(0);
 

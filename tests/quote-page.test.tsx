@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import QuotePage from "@/app/quote/quote-client";
 import { calculatePouchCost, type CalculationInput } from "@/lib/calculation";
 import { defaultParameters } from "@/lib/constants";
-import { buildRecalculatedDigitalDraft } from "@/lib/quotation-draft";
+import { buildRecalculatedQuotationDraft } from "@/lib/quotation-draft";
 
 afterEach(async () => {
   cleanup();
@@ -117,7 +117,7 @@ function digitalQuoteDraft(skuNames: string[], quantity: string, connectedChambe
     quantity, printingMethod: "digital", parameters: defaultParameters,
     recommendationMode: true, selectedCandidateId: "", selectedCandidateTargetMargins: ["0.4"],
   };
-  return buildRecalculatedDigitalDraft(calculatePouchCost(request), request, {
+  return buildRecalculatedQuotationDraft(calculatePouchCost(request), request, {
     quotationNumber: "", skuNames, targetMargin: "0.4", filmComposition: "PET12+AL7+PET12+LLDPE50",
   });
 }

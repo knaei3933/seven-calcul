@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import type { CalculationInput, CostResult } from "@/lib/calculation";
+import type { QuotationRecord } from "@/lib/quotation-shared";
 import type { PouchSpec } from "@/lib/types";
 
 const databaseDirectory = await mkdtemp(join(tmpdir(), "quotation-issue-matrix-"));
@@ -16,6 +17,7 @@ const { defaultGravureRollParameters } = await import("@/lib/gravure-roll");
 const { buildQuotationDraft } = await import("@/lib/quotation-draft");
 const { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } = await import("@/lib/quotation-pricing");
 const { upsertFilmPrice } = await import("@/lib/film-price-store");
+const { createGravureKMasterRow, defaultGravureKSource, tokyoDate } = await import("@/lib/gravure-price-store");
 const { createUser, createSession } = await import("@/lib/auth-store");
 const { POST: calculatePost } = await import("@/app/api/calculate/route");
 const { POST: quotationPost } = await import("@/app/api/quotations/route");
@@ -264,4 +266,81 @@ describe("D/K/Y quotation issue matrix", () => {
       }
     }
   }, 30000);
+});
+
+async function selectedKRequest(): Promise<CalculationInput> {
+  const request = { ...baseRequest, parameters: digitalParameters };
+  const { result } = await calculate(request);
+  const candidate = result.recommendationCandidates?.find(({ route }) => route === "K");
+  expect(candidate).toBeDefined();
+  return { ...request, selectedCandidateId: candidate!.id };
+}
+
+async function issueKOriginal(number: string, calculation: MatrixCalculation): Promise<QuotationRecord> {
+  const body = quotationBody(number, calculation.result, "0.3", undefined, calculation);
+  const issued = await quotationPost(issuanceRequest(body));
+  expect(issued.status).toBe(201);
+  return (await issued.json()).record;
+}
+
+describe("gravure validity extension", () => {
+  it("rejects a revision whose original issuance cannot be found", async () => {
+    const calculation = await calculate(await selectedKRequest());
+    const body = quotationBody("S7-K-MISSING-ORIGINAL", calculation.result, "0.3", undefined, calculation);
+    const issued = await quotationPost(issuanceRequest({
+      ...body, payload: { ...body.payload, revisionOf: "S7-NOT-ISSUED" },
+    }));
+    expect(issued.status).toBe(409);
+    await expect(issued.json()).resolves.toMatchObject({ error: "gravure_revision_original_not_found" });
+  });
+
+  it("allows a fresh current-master snapshot with an identical result hash to extend validity", async () => {
+    const request = await selectedKRequest();
+    const original = await issueKOriginal("S7-K-CURRENT-ORIGINAL", await calculate(request));
+    const fresh = await calculate(request);
+    expect(fresh.result.audit.resultJsonSha256).toBe(original.resultHash);
+    expect(fresh.pricingSnapshot?.id).not.toBe((original.payload.pricingSnapshot as { id: string }).id);
+    const body = quotationBody("S7-K-CURRENT-EXTENDED", fresh.result, "0.3", undefined, fresh);
+    const issued = await quotationPost(issuanceRequest({
+      ...body, validUntil: "2099-02-09", payload: { ...body.payload, revisionOf: original.quotationNumber },
+    }));
+    const json = await issued.json();
+    expect(issued.status, json.error).toBe(201);
+    expect(json).toMatchObject({ record: {
+      resultHash: original.resultHash,
+      validUntil: "2099-02-09",
+      payload: { revisionOf: original.quotationNumber, pricingSnapshot: { id: fresh.pricingSnapshot?.id } },
+    } });
+  });
+
+  it("recalculates a restored gravure revision from its issued snapshot and preserves the selected rate", async () => {
+    const request = await selectedKRequest();
+    const original = await issueKOriginal("S7-K-RECALCULATE-ORIGINAL", await calculate(request));
+    const response = await calculatePost(new Request("http://localhost/api/calculate", {
+      method: "POST",
+      headers: { cookie: `pouch_session=${session.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ revisionOf: original.quotationNumber, targetMargin: "0.3" }),
+    }));
+    expect(response.status).toBe(200);
+    const fresh: MatrixCalculation = await response.json();
+    expect(fresh.result.audit.resultJsonSha256).toBe(original.resultHash);
+    expect(fresh.result.sellingPrices).toEqual(expect.arrayContaining([expect.objectContaining({ margin: "0.3" })]));
+    expect(fresh.pricingSnapshot?.id).not.toBe((original.payload.pricingSnapshot as { id: string }).id);
+  });
+
+  it("rejects an extension after the master changes even if the stale snapshot has a different result hash", async () => {
+    const request = await selectedKRequest();
+    const original = await issueKOriginal("S7-K-STALE-ORIGINAL", await calculate(request));
+    const stale = await calculate({ ...request, selectedCandidateTargetMargins: ["0.3", "0.35", "0.36"] });
+    expect(stale.result.audit.resultJsonSha256).not.toBe(original.resultHash);
+    await createGravureKMasterRow({
+      effectiveFrom: tokyoDate(), source: { ...defaultGravureKSource(), petPriceKrwPerKg: "6200" },
+    }, author.email);
+    const body = quotationBody("S7-K-STALE-EXTENDED", stale.result, "0.3", undefined, stale);
+    const issued = await quotationPost(issuanceRequest({
+      ...body, validUntil: "2099-02-09", payload: { ...body.payload, revisionOf: original.quotationNumber },
+    }));
+    expect(issued.status).toBe(409);
+    await expect(issued.json()).resolves.toMatchObject({ error: "historical_price_validity_mismatch" });
+  });
 });

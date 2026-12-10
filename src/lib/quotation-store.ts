@@ -1545,16 +1545,17 @@ export async function getQuotationPdfDownload(
 
 export async function getQuotationPdfDownloadMeta(
   quotationId: number,
-): Promise<{ sha256: string; downloadName: string } | null> {
+): Promise<{ sha256: string; downloadName: string; uploadedAt: string | null } | null> {
   if (!Number.isInteger(quotationId) || quotationId <= 0) return null;
   const db = await getDatabase();
   const row = await db.get<{
     pdf_sha256: string | null;
+    pdf_uploaded_at: string | null;
     issue_date: string;
     product_name: string;
     customer_name: string;
   }>(`
-    SELECT pdf_sha256, issue_date, product_name, customer_name
+    SELECT pdf_sha256, pdf_uploaded_at, issue_date, product_name, customer_name
     FROM quotations
     WHERE id = ? AND pdf_data IS NOT NULL
   `, [quotationId]);
@@ -1562,6 +1563,7 @@ export async function getQuotationPdfDownloadMeta(
   if (!row || !sha256) return null;
   return {
     sha256,
+    uploadedAt: row.pdf_uploaded_at,
     downloadName: buildQuotationPdfFileName({
       issueDate: row.issue_date,
       productName: row.product_name,

@@ -6,6 +6,7 @@ import { D, Decimal } from "./decimal";
 import { defaultGravureRollParameters, GRAVURE_ROLL_DEFAULTS_KRW, type GravureRollParameters } from "./gravure-roll";
 import { defaultGravureYSupplierRows } from "./sasche-gravure";
 import { calculatePouchCost, type CalculationInput, type CostResult } from "./calculation";
+import { resolveCurrentFilmUnitPrices } from "./film-price-store";
 import type { CostParameters } from "./types";
 
 export const GRAVURE_RESOLVER_VERSION = "gravure-pricing-master-v1";
@@ -122,6 +123,7 @@ export interface GravureSnapshot {
   yRows: GravureYMasterRow[];
   kSource: GravureKSource;
   kDerived: GravureRollParameters;
+  kMasterId?: number | null;
   fallbackVersions: GravureResolvedMasters["fallbackVersions"];
   fullAugmentedCalculationRequest: CalculationInput;
   fullCalculationResult: CostResult;
@@ -1018,6 +1020,7 @@ export async function saveGravureSnapshot(input: {
       yRows: input.resolved.yRows,
       kSource,
       kDerived,
+      kMasterId: input.resolved.kSet?.id ?? null,
       fallbackVersions: input.resolved.fallbackVersions,
       fullAugmentedCalculationRequest: input.request,
       fullCalculationResult: input.result,
@@ -1046,7 +1049,8 @@ export async function saveGravureSnapshot(input: {
           full_request_json,full_result_json,calculation_result_sha256,public_projection_json,public_projection_sha256,
           created_by,created_at,snapshot_sha256) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [snapshot.id, snapshot.resolverVersion, snapshot.asOf, JSON.stringify(snapshot.digitalValues), JSON.stringify(snapshot.yRows),
-          JSON.stringify(snapshot.kSource), JSON.stringify(snapshot.kDerived), JSON.stringify(snapshot.fallbackVersions),
+          JSON.stringify(snapshot.kSource), JSON.stringify(snapshot.kDerived),
+          JSON.stringify({ ...snapshot.fallbackVersions, kMasterId: snapshot.kMasterId }),
           JSON.stringify(snapshot.fullAugmentedCalculationRequest), JSON.stringify(snapshot.fullCalculationResult),
           snapshot.calculationResultSha256, JSON.stringify(snapshot.canonicalPublicProjection), snapshot.publicProjectionSha256,
           snapshot.createdBy, snapshot.createdAt, snapshot.snapshotSha256],
@@ -1064,6 +1068,9 @@ interface SnapshotDbRow {
 }
 
 function mapSnapshot(row: SnapshotDbRow): GravureSnapshot {
+  // Older snapshot hashes predate the K row ID. Preserve their original envelope.
+  const { kMasterId, ...fallbackVersions } = JSON.parse(row.fallback_versions_json) as
+    GravureSnapshot["fallbackVersions"] & Pick<GravureSnapshot, "kMasterId">;
   const parsed = {
     id: row.id,
     resolverVersion: row.resolver_version,
@@ -1072,7 +1079,8 @@ function mapSnapshot(row: SnapshotDbRow): GravureSnapshot {
     yRows: JSON.parse(row.y_rows_json),
     kSource: JSON.parse(row.k_source_json),
     kDerived: JSON.parse(row.k_derived_json),
-    fallbackVersions: JSON.parse(row.fallback_versions_json),
+    ...(kMasterId !== undefined ? { kMasterId } : {}),
+    fallbackVersions,
     fullAugmentedCalculationRequest: JSON.parse(row.full_request_json),
     fullCalculationResult: JSON.parse(row.full_result_json),
     calculationResultSha256: row.calculation_result_sha256,
@@ -1082,6 +1090,23 @@ function mapSnapshot(row: SnapshotDbRow): GravureSnapshot {
     createdAt: row.created_at,
   };
   return { ...parsed, snapshotSha256: row.snapshot_sha256 };
+}
+
+export async function hasCurrentGravureSnapshotMasters(snapshot: GravureSnapshot): Promise<boolean> {
+  if (snapshot.resolverVersion !== GRAVURE_RESOLVER_VERSION || snapshot.kMasterId === undefined) return false;
+  const [current, digitalValues] = await Promise.all([resolveGravureMasters(), resolveCurrentFilmUnitPrices()]);
+  // Scheduling a future version can change the active row's audit metadata.
+  // Compare the active row IDs and calculation inputs.
+  const yPricing = (rows: GravureYMasterRow[]) => rows.map((row) => [
+    row.id, row.webWidthMm, row.laneCount, row.printTierM, row.approxOutputLengthM,
+    row.supplierUnitPriceYenPerM, row.plateBaseYenPerColor, row.sellerMarkup,
+  ]);
+  return snapshot.kMasterId === (current.kSet?.id ?? null)
+    && canonicalize(snapshot.kSource) === canonicalize(current.kSet?.source ?? defaultGravureKSource())
+    && canonicalize(snapshot.kDerived) === canonicalize(current.kSet?.derived ?? defaultGravureRollParameters())
+    && canonicalize(yPricing(snapshot.yRows)) === canonicalize(yPricing(current.yRows))
+    && canonicalize(snapshot.fallbackVersions) === canonicalize(current.fallbackVersions)
+    && canonicalize(snapshot.digitalValues) === canonicalize(digitalValues);
 }
 
 export async function getGravureSnapshot(id: string): Promise<GravureSnapshot | null> {

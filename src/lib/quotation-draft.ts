@@ -271,12 +271,13 @@ export function buildQuotationDraft(
   };
 }
 
-export function buildRecalculatedDigitalDraft(
+export function buildRecalculatedQuotationDraft(
   result: CostResult,
   request: CalculationInput,
   document: Pick<QuotationDraft, "customerName" | "customerCode" | "customerPostalCode" | "customerAddress"
     | "customerContact" | "customerTelephone" | "customerFax" | "customerEmail" | "targetMargin" | "selectedCandidateShortage">
     & { quotationNumber: string; filmComposition: string; skuNames: string[] },
+  pricingSnapshot?: QuotationDraft["pricingSnapshot"],
 ): QuotationDraft {
   const { spec } = request;
   const standard = standardSizeMasterForSpec(spec);
@@ -289,7 +290,7 @@ export function buildRecalculatedDigitalDraft(
     ...document,
     sourceHash: hash,
     resultHash: hash,
-    printingMethod: "digital",
+    printingMethod: result.printingMethod,
     widthMm: size.widthMm,
     lengthMm: size.lengthMm,
     connected: String(result.connectedChambers),
@@ -306,6 +307,7 @@ export function buildRecalculatedDigitalDraft(
     setupQuantity: result.setupQuantity,
     gravureParameters: request.gravureParameters,
     calculationRequest: request,
+    pricingSnapshot,
     skus: result.film.skuCosts.map((sku, index) => ({
       ...sku,
       name: document.skuNames[index] ?? sku.name,

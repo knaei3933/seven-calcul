@@ -2,13 +2,16 @@ import { NextResponse } from "next/server";
 import { calculatePouchCost, type CostResult } from "@/lib/calculation";
 import { QuotationValidationError } from "@/lib/digital-film";
 import { getSessionUser } from "@/lib/api-auth";
+import { parseDecimal } from "@/lib/decimal";
 import { digitalFilmPricesHash, signDigitalFilmPriceApproval } from "@/lib/digital-film-authority";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
+import { getIssuedGravureQuotation } from "@/lib/gravure-quotation-revision";
 import { GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
 import type { CostParameters } from "@/lib/types";
 import {
   assertDurableGravureDatabase,
   buildPublicProjection,
+  getGravureSnapshot,
   GravureDurableDatabaseRequiredError,
   GravureInfrastructureError,
   GRAVURE_SNAPSHOT_ISSUANCE_DISABLED_ERROR,
@@ -17,6 +20,7 @@ import {
   saveGravureSnapshot,
   sha256Canonical,
   tokyoDate,
+  verifyGravureSnapshot,
   type ReturnedPublicProjection,
   type SnapshotPublicMetadata,
 } from "@/lib/gravure-price-store";
@@ -49,7 +53,28 @@ export async function POST(request: Request): Promise<NextResponse> {
   try {
     const user = await getSessionUser(request);
     if (!user) return NextResponse.json({ error: "authentication_required" }, { status: 401 });
-    const input = (await request.json()) as Record<string, unknown>;
+    let input = (await request.json()) as Record<string, unknown>;
+    if (input?.revisionOf != null) {
+      gravureRequest = true;
+      const { revisionOf, targetMargin } = input;
+      const margin = parseDecimal(targetMargin);
+      if (typeof revisionOf !== "string" || !revisionOf.trim() || !margin?.gt(0) || !margin.lt(1)) {
+        return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+      }
+      const original = await getIssuedGravureQuotation(revisionOf, user);
+      const reference = original?.record.payload.pricingSnapshot as { id?: unknown; sha256?: unknown } | undefined;
+      const stored = typeof reference?.id === "string" ? await getGravureSnapshot(reference.id) : null;
+      if (!stored || stored.snapshotSha256 !== reference?.sha256 || stored.calculationResultSha256 !== original?.record.resultHash) {
+        return NextResponse.json({ error: "gravure_revision_original_not_found" }, { status: 409 });
+      }
+      verifyGravureSnapshot(stored);
+      const { gravureYRows: _storedYRows, parameters: storedParameters, ...saved } = stored.fullAugmentedCalculationRequest;
+      const { filmUnitPrices: _storedFilmPrices, ...parameters } = storedParameters ?? {};
+      const marginField = saved.selectedCandidateId ? "selectedCandidateTargetMargins" : "targetMargins";
+      const margins = saved[marginField] ?? saved.targetMargins ?? [];
+      input = { ...saved, parameters };
+      if (!margins.some((rate) => margin.eq(rate))) input[marginField] = [...margins, margin.toString()];
+    }
     if (!input?.spec || !input?.quantity || !input?.printingMethod) {
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
     }

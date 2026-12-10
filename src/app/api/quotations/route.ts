@@ -20,10 +20,12 @@ import { isCalculationRequest } from "@/lib/calculation-provenance";
 import {
   digitalFilmPricesHash,
   hasDigitalFilmPriceApproval,
-  hasDigitalSalePriceApproval,
+  verifyDigitalSalePriceApproval,
 } from "@/lib/digital-film-authority";
+import { digitalSalesDisplay, parseSalesDisplay, readDigitalQuotationSale } from "@/lib/digital-quotation-sale";
+import { getIssuedGravureQuotation } from "@/lib/gravure-quotation-revision";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
-import { D, Decimal, parseDecimal } from "@/lib/decimal";
+import { D, parseDecimal } from "@/lib/decimal";
 import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
 import { activeMaterialWidthMm, type PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
@@ -41,6 +43,7 @@ import {
   GravureDurableDatabaseRequiredError,
   GravureInfrastructureError,
   GRAVURE_SNAPSHOT_CALCULATION_VERSION,
+  hasCurrentGravureSnapshotMasters,
   isGravureSnapshotIssuanceEnabled,
   verifyGravureSnapshotIssuance,
 } from "@/lib/gravure-price-store";
@@ -266,56 +269,25 @@ function rejectedDigitalTargetMargin(targetMargin: unknown): NextResponse | null
 
 function mismatchedDigitalSalesFields(
   input: QuotationRecordInput,
+  lines: ReturnType<typeof digitalSalesDisplay>,
   display: NonNullable<ReturnType<typeof calculateAutomaticQuotation>>["display"],
 ): string[] {
-  const submitted = input.payload as Record<string, unknown>;
-  const mismatched = new Set<string>();
-  const compare = (field: string, raw: unknown, expected: string) => {
-    const value = typeof raw === "string" ? parseDecimal(raw.trim()) : parseDecimal(raw);
-    if (!value || !value.eq(D(expected))) mismatched.add(field);
-  };
-  compare("pricePerPiece", input.pricePerPiece, display.pricePerPiece);
-  compare("subtotal", input.subtotal, display.subtotal);
-  compare("tax", input.tax, display.tax);
-  compare("grandTotal", input.grandTotal, display.grandTotal);
-  compare("pricePerPieceDisplay", submitted.pricePerPieceDisplay, display.pricePerPiece);
-  compare("subtotalDisplay", submitted.subtotalDisplay, display.subtotal);
-  compare("taxDisplay", submitted.taxDisplay, display.tax);
-  compare("grandTotalDisplay", submitted.grandTotalDisplay, display.grandTotal);
-  compare("fillingUnitDisplay", submitted.fillingUnitDisplay, display.fillingUnit);
-  compare("fillingAmountDisplay", submitted.fillingAmountDisplay, display.fillingAmount);
-  compare("filmUnitDisplay", submitted.filmUnitDisplay, display.filmUnit);
-  compare("filmPouchUnitDisplay", submitted.filmPouchUnitDisplay, display.filmPouchUnit);
-  compare("filmAmountDisplay", submitted.filmAmountDisplay, display.filmAmount);
-  if (submitted.adjustmentDisplay !== display.adjustment) mismatched.add("adjustmentDisplay");
-  return [...mismatched];
+  const totals = ["pricePerPiece", "subtotal", "tax", "grandTotal"] as const;
+  const mismatched: string[] = totals.filter((field) => !parseSalesDisplay(input[field])?.eq(display[field]));
+  for (const [field, expected] of Object.entries(lines)) {
+    const value = input.payload[field];
+    if (expected === "-" ? value !== "-" && !parseSalesDisplay(value)?.isZero() : !parseSalesDisplay(value)?.eq(expected)) {
+      mismatched.push(field);
+    }
+  }
+  return mismatched;
 }
 
-function hasConsistentDigitalSaleOverride(input: QuotationRecordInput): boolean {
-  const payload = input.payload as Record<string, unknown>;
-  const displayedTotalsMatch = payload.pricePerPieceDisplay === input.pricePerPiece
-    && payload.subtotalDisplay === input.subtotal
-    && payload.taxDisplay === input.tax
-    && payload.grandTotalDisplay === input.grandTotal;
-  if (!displayedTotalsMatch) return false;
-  const price = parseDecimal(input.pricePerPiece);
-  const subtotal = parseDecimal(input.subtotal);
-  const tax = parseDecimal(input.tax);
-  const grandTotal = parseDecimal(input.grandTotal);
-  const quantity = parseDecimal(input.quantity);
-  const taxRatePercent = parseDecimal(input.taxRatePercent);
-  if (!price || !subtotal || !tax || !grandTotal || !quantity?.gt(0) || !taxRatePercent
-    || price.lt(0) || subtotal.lt(0) || tax.lt(0) || grandTotal.lt(0)) return false;
-  const priceTotal = price.times(quantity);
-  if (subtotal.minus(priceTotal).abs().gt(1)) return false;
-  const expectedTax = subtotal.times(taxRatePercent.div(100)).toDecimalPlaces(0, Decimal.ROUND_HALF_UP);
-  return tax.eq(expectedTax) && grandTotal.eq(subtotal.plus(tax));
-}
-
-async function verifyDigitalIssuance(input: QuotationRecordInput, user: AuthenticatedUser): Promise<NextResponse | null> {
-  const approval = input.payload.digitalFilmPriceApproval;
-  delete input.payload.digitalFilmPriceApproval;
-  delete input.payload.digitalFilmPricing;
+async function verifyDigitalIssuance(
+  input: QuotationRecordInput,
+  user: AuthenticatedUser,
+  approvals: { film: unknown; sale: unknown },
+): Promise<NextResponse | null> {
   if (!input.resultHash.trim() && !hasCalculationArtifacts(input)) return null;
   const submitted = input.payload.calculationRequest;
   const recalculateMessage = "この見積書の計算条件を確認できません。見積書ページを再読み込みし、画面の案内に沿って再計算してください。";
@@ -336,7 +308,7 @@ async function verifyDigitalIssuance(input: QuotationRecordInput, user: Authenti
   if (pricesHash === masterHash) {
     request = { ...submitted, parameters: { ...submitted.parameters, filmUnitPrices: master } };
     pricing = { source: "master", masterHash };
-  } else if (pricesHash && hasDigitalFilmPriceApproval(approval, user, input.resultHash, pricesHash, masterHash)) {
+  } else if (pricesHash && hasDigitalFilmPriceApproval(approvals.film, user, input.resultHash, pricesHash, masterHash)) {
     pricing = { source: "manual", masterHash, approvedBy: user.id };
   } else {
     const original = revisionOf ? await getQuotationByNumber(revisionOf) : null;
@@ -366,8 +338,7 @@ async function verifyDigitalIssuance(input: QuotationRecordInput, user: Authenti
   const verified = verifySimulatorCalculation(input, request);
   if (verified?.result.printingMethod !== "digital") return invalidCalculationProvenance();
   const { result, checklist } = verified;
-  const digitalSalePriceApproval = input.payload.digitalSalePriceApproval;
-  delete input.payload.digitalSalePriceApproval;
+  if (!decimalEquals(checklist.bulkUsageMl, result.bulkUsageMl)) return invalidCalculationProvenance();
   const targetMarginRejected = rejectedDigitalTargetMargin(input.targetMargin);
   if (targetMarginRejected) return targetMarginRejected;
   if (!result.sellingPrices.some(({ margin }) => decimalEquals(margin, input.targetMargin))) {
@@ -378,77 +349,39 @@ async function verifyDigitalIssuance(input: QuotationRecordInput, user: Authenti
   }
   const quotation = calculateAutomaticQuotation(result, input.targetMargin, input.taxRatePercent);
   if (!quotation) return invalidCalculationProvenance();
-  const mismatched = mismatchedDigitalSalesFields(input, quotation.display);
+  const lines = digitalSalesDisplay({ ...quotation.display, setupQuantity: quotation.setupQuantity.toString() });
+  const mismatched = mismatchedDigitalSalesFields(input, lines, quotation.display);
   if (mismatched.length > 0) {
-    const sale = {
+    const sale = readDigitalQuotationSale({ ...input, bulkUsageMl: result.bulkUsageMl });
+    const approval = sale && verifyDigitalSalePriceApproval(approvals.sale, user, input.resultHash, sale);
+    if (!approval) {
+      return NextResponse.json({
+        error: sale ? "digital_sale_price_approval_required" : "digital_sales_amount_mismatch",
+        message: sale
+          ? "手入力した販売金額には有効な原反マスター管理者の承認署名が必要です。もう一度発行してください。"
+          : "見積書の販売明細・端数調整と合計金額が一致しません。明細を確認するか、再計算してから発行してください。",
+        fields: mismatched,
+      }, { status: 409 });
+    }
+    input.payload.digitalSalePricing = {
       pricePerPiece: input.pricePerPiece,
       subtotal: input.subtotal,
       tax: input.tax,
       grandTotal: input.grandTotal,
+      approvedBy: user.id,
+      ...approval,
     };
-    if (hasConsistentDigitalSaleOverride(input)
-      && hasDigitalSalePriceApproval(digitalSalePriceApproval, user, input.resultHash, sale)) {
-      input.payload = {
-        ...input.payload,
-        digitalSalePricing: {
-          ...sale,
-          approvedBy: user.id,
-          approvedAt: new Date().toISOString(),
-        },
-      };
-      input.quantity = result.quantity;
-      input.filmMeterPrice = result.film.unitPrice;
-      input.filmCostPerPiece = result.costPerPieceComponents.film;
-      input.filmOrderLengthM = result.film.orderLengthM;
-      input.payload.calculationRequest = request;
-      input.payload.digitalFilmPricing = { ...pricing, pricesHash, verifiedAt: new Date().toISOString() };
-      input.payload.calculationChecklistSnapshot = {
-        ...checklist,
-        film: result.film,
-        parameters: { ...checklist.parameters, filmUnitPrices: request.parameters?.filmUnitPrices },
-      };
-      return null;
-    }
-    return NextResponse.json({
-      error: hasConsistentDigitalSaleOverride(input)
-        ? "digital_sale_price_approval_required"
-        : "digital_sales_amount_mismatch",
-      message: hasConsistentDigitalSaleOverride(input)
-        ? "手入力した販売金額には原反マスター管理者の承認署名が必要です。"
-        : "見積書の単価・金額がサーバーの自動計算（選択した目標利益率）と一致しません。シミュレーターで再計算してから発行してください。",
-      fields: mismatched,
-    }, { status: 409 });
+  } else {
+    const { pricePerPiece, subtotal, tax, grandTotal } = quotation.display;
+    Object.assign(input, { pricePerPiece, subtotal, tax, grandTotal });
+    Object.assign(input.payload, lines);
   }
   input.quantity = result.quantity;
   input.filmMeterPrice = result.film.unitPrice;
   input.filmCostPerPiece = result.costPerPieceComponents.film;
   input.filmOrderLengthM = result.film.orderLengthM;
-  input.pricePerPiece = quotation.display.pricePerPiece;
-  input.subtotal = quotation.display.subtotal;
-  input.tax = quotation.display.tax;
-  input.grandTotal = quotation.display.grandTotal;
   input.payload = {
     ...input.payload,
-    fillingUnitDisplay: quotation.display.fillingUnit,
-    fillingAmountDisplay: quotation.display.fillingAmount,
-    bulkUnitDisplay: quotation.display.bulkUnit,
-    bulkAmountDisplay: quotation.display.bulkAmount,
-    setupUnitDisplay: quotation.display.setupUnit,
-    setupAmountDisplay: quotation.display.setupAmount,
-    copperUnitDisplay: quotation.display.copperUnit,
-    copperAmountDisplay: quotation.display.copperAmount,
-    copperColorCount: quotation.display.copperColorCount,
-    customUnitDisplay: quotation.display.customUnit,
-    customAmountDisplay: quotation.display.customAmount,
-    customQuantity: quotation.display.customQuantity,
-    filmUnitDisplay: quotation.display.filmUnit,
-    filmPouchUnitDisplay: quotation.display.filmPouchUnit,
-    filmAmountDisplay: quotation.display.filmAmount,
-    adjustmentDisplay: quotation.display.adjustment,
-    pricePerPieceDisplay: quotation.display.pricePerPiece,
-    subtotalDisplay: quotation.display.subtotal,
-    taxDisplay: quotation.display.tax,
-    grandTotalDisplay: quotation.display.grandTotal,
     calculationRequest: request,
     digitalFilmPricing: { ...pricing, pricesHash, verifiedAt: new Date().toISOString() },
     filmMeterPrice: input.filmMeterPrice,
@@ -502,6 +435,11 @@ type SnapshotIssuanceOutcome =
   | { kind: "not_applicable" }
   | { kind: "rejected"; status: number; error: string; message: string; fields?: string[] };
 
+const historicalValidityMismatch = {
+  kind: "rejected", status: 409, error: "historical_price_validity_mismatch",
+  message: "過去価格を引き継ぐ修正見積は元の有効期限を維持してください。期限を延長するには現行マスターで再計算してください。",
+} as const;
+
 /**
  * Compares the client-submitted gravure sales lines and totals with the server
  * recalculation from the verified snapshot and target margin. Returns the
@@ -540,6 +478,7 @@ function mismatchedSalesFields(
 
 async function applySnapshotAuthoritativeIssuance(
   input: QuotationRecordInput,
+  revision: Awaited<ReturnType<typeof getIssuedGravureQuotation>>,
 ): Promise<SnapshotIssuanceOutcome> {
   const reference = input.payload.pricingSnapshot as {
     id?: unknown;
@@ -561,26 +500,6 @@ async function applySnapshotAuthoritativeIssuance(
       message: "選択した目標利益率はサーバー計算に含まれていません。シミュレーターで「選択したプランを再計算」を実行してから見積書を作成してください。",
     };
   }
-  // A same-snapshot revision inherits the historical price and therefore the
-  // historical validity. Extending that price requires a current-master
-  // recalculation, which produces a new result hash and snapshot.
-  const historicalPayload = input.payload as Record<string, unknown>;
-  const revisionOf = typeof historicalPayload.revisionOf === "string" ? historicalPayload.revisionOf.trim() : "";
-  if (revisionOf) {
-    const original = await getQuotationByNumber(revisionOf);
-    const originalValidity = original?.validUntil.slice(0, 10) ?? "";
-    if (original && original.resultHash === input.resultHash
-      && (input.validUntil.slice(0, 10) !== originalValidity
-        || !/^\d{4}-\d{2}-\d{2}$/.test(originalValidity)
-        || isQuotationValidityExpired(originalValidity))) {
-      return {
-        kind: "rejected",
-        status: 409,
-        error: "historical_price_validity_mismatch",
-        message: "過去価格を引き継ぐ修正見積は元の有効期限を維持してください。期限を延長するには現行マスターで再計算してください。",
-      };
-    }
-  }
   const quotation = calculateAutomaticQuotation(verified.result, input.targetMargin, input.taxRatePercent);
   if (!quotation) return { kind: "not_applicable" };
   // M-1: グラビアの販売ラインは検証済み原価スナップショットと目標利益率からサーバーが再計算する。
@@ -595,12 +514,27 @@ async function applySnapshotAuthoritativeIssuance(
       fields: mismatched,
     };
   }
+  if (revision) {
+    const original = revision.record;
+    const originalValidity = original.validUntil.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(originalValidity)) return historicalValidityMismatch;
+    const originalSnapshot = original.payload.pricingSnapshot as { id?: unknown } | undefined;
+    const sameSnapshot = verified.snapshot.id === originalSnapshot?.id;
+    if (input.validUntil > originalValidity) {
+      // A fresh revision may produce the same result hash when the sales price is unchanged.
+      if (sameSnapshot || !(Date.parse(verified.snapshot.createdAt) > Date.parse(revision.issuedAt))
+        || !(await hasCurrentGravureSnapshotMasters(verified.snapshot))) return historicalValidityMismatch;
+    } else if ((sameSnapshot || original.resultHash === input.resultHash)
+      && (input.validUntil !== originalValidity || isQuotationValidityExpired(originalValidity))) {
+      return historicalValidityMismatch;
+    }
+  }
 
   // Keep the server calculation authoritative and preserve the document's editable sales lines separately.
   const submitted = input.payload as Record<string, unknown>;
   const preserved = Object.fromEntries([
     "customerName", "customerCode", "customerContact", "customerPostalCode",
-    "customerAddress", "customerTelephone", "customerFax", "customerEmail", "revisionOf",
+    "customerAddress", "customerTelephone", "customerFax", "customerEmail",
   ].map((field) => [field, submitted[field]]).filter(([, value]) => typeof value === "string"));
   const display = quotation.display;
   const salesLines = Object.fromEntries(GRAVURE_SALES_LINE_FIELDS.map(([field, key]) => [field, display[key]]));
@@ -619,6 +553,7 @@ async function applySnapshotAuthoritativeIssuance(
     ...verified.snapshot.canonicalPublicProjection,
     ...preserved,
     ...salesLines,
+    ...(revision ? { revisionOf: revision.record.quotationNumber } : {}),
     ...(Array.isArray(submitted.skuNames) && submitted.skuNames.every((name) => typeof name === "string")
       ? { skuNames: submitted.skuNames }
       : {}),
@@ -721,6 +656,11 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     const input = validateQuotationInput(rawPayload);
     if (!input) return NextResponse.json({ error: "invalid_quotation" }, { status: 400 });
+    const digitalApprovals = { film: input.payload.digitalFilmPriceApproval, sale: input.payload.digitalSalePriceApproval };
+    delete input.payload.digitalFilmPriceApproval;
+    delete input.payload.digitalSalePriceApproval;
+    delete input.payload.digitalFilmPricing;
+    delete input.payload.digitalSalePricing;
     const existing = await getQuotationByNumber(input.quotationNumber);
     if (existing && !canMutateQuotation(user, existing)) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });
@@ -730,8 +670,19 @@ export async function POST(request: Request): Promise<NextResponse> {
         return NextResponse.json({ error: "gravure_snapshot_issuance_disabled" }, { status: 503 });
       }
       let snapshotIssued = false;
+      let revision: Awaited<ReturnType<typeof getIssuedGravureQuotation>> = null;
       try {
-        const outcome = await applySnapshotAuthoritativeIssuance(input);
+        const reference = input.payload.revisionOf;
+        if (reference != null && reference !== "") {
+          revision = typeof reference === "string" ? await getIssuedGravureQuotation(reference, user) : null;
+          if (!revision) {
+            return NextResponse.json({
+              error: "gravure_revision_original_not_found",
+              message: "修正元の発行済みグラビア見積を確認できません。履歴から復元してください。",
+            }, { status: 409 });
+          }
+        }
+        const outcome = await applySnapshotAuthoritativeIssuance(input, revision);
         if (outcome.kind === "rejected") {
           return NextResponse.json({
             error: outcome.error,
@@ -750,7 +701,16 @@ export async function POST(request: Request): Promise<NextResponse> {
         return NextResponse.json({ error: "pricing_snapshot_invalid" }, { status: 400 });
       }
       const persistedLegacy = !snapshotIssued && isPersistedLegacyGravureRecord(existing);
-      if (persistedLegacy) applyPersistedLegacyIssuance(input, existing);
+      if (persistedLegacy) {
+        if (revision && (input.validUntil !== revision.record.validUntil.slice(0, 10)
+          || isQuotationValidityExpired(revision.record.validUntil))) {
+          return NextResponse.json({
+            error: historicalValidityMismatch.error, message: historicalValidityMismatch.message,
+          }, { status: historicalValidityMismatch.status });
+        }
+        applyPersistedLegacyIssuance(input, existing);
+        if (revision) input.payload.revisionOf = revision.record.quotationNumber;
+      }
       if (!snapshotIssued && !persistedLegacy) {
         return NextResponse.json({
           error: "pricing_snapshot_required",
@@ -761,7 +721,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         return invalidCalculationProvenance();
       }
     } else {
-      const rejected = await verifyDigitalIssuance(input, user);
+      const rejected = await verifyDigitalIssuance(input, user, digitalApprovals);
       if (rejected) return rejected;
     }
     // 発行には顧客の必須情報（会社名・郵便番号・電話番号・住所・メール）が必要。

@@ -1,0 +1,89 @@
+import { type Decimal, parseDecimal, roundUp1 } from "./decimal";
+import { GRAVURE_SALES_LINE_FIELDS, quotationLineTotal, quotationSalesTax, roundQuotationFilmAmount } from "./quotation-pricing";
+
+const salesTotals = ["pricePerPiece", "subtotal", "tax", "grandTotal"] as const;
+const saleBasis = ["quantity", "filmOrderLengthM", "bulkUsageMl", "targetMargin", "taxRatePercent", ...salesTotals] as const;
+const displayFields = [
+  ...GRAVURE_SALES_LINE_FIELDS,
+  ["setupQuantity", "setupQuantity"],
+  ["copperColorCount", "copperColorCount"],
+  ["customQuantity", "customQuantity"],
+  ["adjustmentDisplay", "adjustment"],
+  ["pricePerPieceDisplay", "pricePerPiece"],
+  ["subtotalDisplay", "subtotal"],
+  ["taxDisplay", "tax"],
+  ["grandTotalDisplay", "grandTotal"],
+] as const;
+
+type DisplayField = (typeof displayFields)[number][0];
+type DisplayKey = (typeof displayFields)[number][1];
+type SaleValue = (typeof saleBasis)[number] | DisplayField;
+
+export function digitalSalesDisplay(display: Record<DisplayKey, string>): Record<DisplayField, string> {
+  return Object.fromEntries(displayFields.map(([field, key]) => [field, display[key]])) as Record<DisplayField, string>;
+}
+
+export function parseSalesDisplay(value: unknown): Decimal | null {
+  return parseDecimal(typeof value === "string" ? value.trim() : value);
+}
+
+export type DigitalQuotationSale = {
+  quotationNumber: string;
+  validUntil: string;
+  values: Record<SaleValue, string>;
+};
+
+/** Both sale approval and issuance use the same displayed lines and arithmetic. */
+export function readDigitalQuotationSale(raw: unknown): DigitalQuotationSale | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const basis = raw as Record<string, unknown>;
+  const { quotationNumber, validUntil } = basis;
+  if (typeof quotationNumber !== "string" || !quotationNumber.trim()
+    || typeof validUntil !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(validUntil)
+    || !basis.payload || typeof basis.payload !== "object") return null;
+  const payload = basis.payload as Record<string, unknown>;
+  const entries = [
+    ...saleBasis.map((field) => [field, basis[field]] as const),
+    ...displayFields.map(([field]) => [field, payload[field]] as const),
+  ];
+  const parsed = entries.map(([field, rawValue]) => {
+    const value = parseSalesDisplay(field === "adjustmentDisplay" && rawValue === "-" ? "0" : rawValue);
+    return [field, value] as const;
+  });
+  if (parsed.some(([field, value]) => !value || (field !== "adjustmentDisplay" && value.lt(0)))) return null;
+  const sale = Object.fromEntries(parsed) as Record<SaleValue, Decimal>;
+  if (!sale.quantity.gt(0) || !sale.customQuantity.gt(0) || !sale.targetMargin.gt(0) || !sale.targetMargin.lt(1)
+    || salesTotals.some((field) => !sale[field].eq(sale[`${field}Display`]))) return null;
+
+  const lineTotal = quotationLineTotal({
+    fillingAmount: sale.fillingAmountDisplay,
+    bulkAmount: sale.bulkAmountDisplay,
+    setupAmount: sale.setupAmountDisplay,
+    filmAmount: sale.filmAmountDisplay,
+    copperAmount: sale.copperAmountDisplay,
+    customAmount: sale.customAmountDisplay,
+  });
+  const matchesLine = (amount: Decimal, unit: Decimal, quantity: Decimal) => quantity.gt(0)
+    ? amount.eq(unit.times(quantity)) || unit.eq(amount.div(quantity))
+    : amount.isZero() && unit.isZero();
+  const bulkMatches = matchesLine(sale.bulkAmountDisplay, sale.bulkUnitDisplay, sale.bulkUsageMl)
+    || (sale.bulkUsageMl.gt(0) && sale.bulkUnitDisplay.eq(roundUp1(sale.bulkAmountDisplay.div(sale.bulkUsageMl))));
+  const subtotal = lineTotal.plus(sale.adjustmentDisplay);
+  if (!matchesLine(sale.fillingAmountDisplay, sale.fillingUnitDisplay, sale.quantity)
+    || !bulkMatches
+    || !matchesLine(sale.setupAmountDisplay, sale.setupUnitDisplay, sale.setupQuantity)
+    || !matchesLine(sale.copperAmountDisplay, sale.copperUnitDisplay, sale.copperColorCount)
+    || !matchesLine(sale.customAmountDisplay, sale.customUnitDisplay, sale.customQuantity)
+    || !sale.filmAmountDisplay.eq(roundQuotationFilmAmount(sale.filmUnitDisplay, sale.filmOrderLengthM))
+    || !sale.filmPouchUnitDisplay.eq(sale.filmAmountDisplay.div(sale.quantity))
+    || !sale.pricePerPiece.eq(lineTotal.div(sale.quantity))
+    || !sale.subtotal.eq(subtotal)
+    || !sale.tax.eq(quotationSalesTax(subtotal, sale.taxRatePercent.div(100)))
+    || !sale.grandTotal.eq(subtotal.plus(sale.tax))) return null;
+
+  return {
+    quotationNumber,
+    validUntil,
+    values: Object.fromEntries(parsed.map(([field, value]) => [field, value!.toString()])) as Record<SaleValue, string>,
+  };
+}
