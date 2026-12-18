@@ -1205,6 +1205,8 @@ export default function PrintableQuotationPage({
       setSaveError(`発行に必要な情報が不足しています：${missingIssueFields.join("・")}`);
       return false;
     }
+    // 원가 이하 판매는 막지 않고 한 번 더 확인만 받는다.
+    if (salePanel?.hasNoProfit && !window.confirm("原価を下回っています。このまま発行しますか？")) return false;
     setSaving(true);
     setSaveError("");
     setSavedAt("");
@@ -1317,9 +1319,11 @@ export default function PrintableQuotationPage({
             payload: salesDisplay,
           }),
         });
-        const approvalPayload = await response.json() as { approval?: unknown };
+        const approvalPayload = await response.json() as { approval?: unknown; message?: unknown };
         if (!response.ok || typeof approvalPayload.approval !== "string") {
-          throw new Error("販売明細・端数調整と合計金額を確認し、もう一度発行してください。販売金額の承認署名を取得できませんでした。");
+          throw new Error(typeof approvalPayload.message === "string"
+            ? approvalPayload.message
+            : "販売明細・端数調整と合計金額を確認し、もう一度発行してください。販売金額の承認署名を取得できませんでした。");
         }
         digitalSalePriceApproval = approvalPayload.approval;
       }
@@ -2587,7 +2591,7 @@ export default function PrintableQuotationPage({
           <div className="quote-header-meta">
             {taxRateMismatch ? (
               <p className="header-alert" role="alert" data-testid="tax-rate-warning">
-                税額が{formatNumber(Number(form.taxRatePercent), 0)}%の計算と異なります。小計×税率の自動計算値に戻すまで、発行時の承認が拒否されることがあります。
+                消費税額が税率計算（{formatNumber(Number(form.taxRatePercent), 0)}%）と一致しません。小計×税率の自動計算値に戻すまで、発行が拒否されることがあります。
               </p>
             ) : null}
             {digitalDraftNeedsRecalculation ? (

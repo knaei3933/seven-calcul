@@ -388,7 +388,7 @@ describe("sale panel freeze and reissue consistency", () => {
 
     const warning = screen.getByTestId("tax-rate-warning");
     expect(warning).toBeVisible();
-    expect(warning).toHaveTextContent("税額が10%の計算と異なります");
+    expect(warning).toHaveTextContent("消費税額が税率計算（10%）と一致しません。");
   });
 
   it("sends the typed film amount as displayed instead of the clamped value", async () => {

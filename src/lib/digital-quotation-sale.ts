@@ -71,6 +71,24 @@ export type DigitalQuotationSale = {
   values: Record<SaleValue, string>;
 };
 
+/** 세금만 고치면 판매 금액이 성립하는 경우, 거절 원인을 세금으로 알려 주는 문구를 만든다(금액 규칙은 그대로). */
+export function digitalSaleTaxMismatchMessage(raw: unknown): string | null {
+  if (raw === null || typeof raw !== "object") return null;
+  const basis = raw as Record<string, unknown>;
+  const subtotal = parseSalesDisplay(basis.subtotal);
+  const rate = parseSalesDisplay(basis.taxRatePercent);
+  if (!subtotal || !rate || !basis.payload || typeof basis.payload !== "object") return null;
+  const tax = quotationSalesTax(subtotal, rate.div(100));
+  if (parseSalesDisplay(basis.tax)?.eq(tax)) return null;
+  const corrected = { tax: tax.toString(), grandTotal: subtotal.plus(tax).toString() };
+  if (!readDigitalQuotationSale({
+    ...basis,
+    ...corrected,
+    payload: { ...basis.payload, taxDisplay: corrected.tax, grandTotalDisplay: corrected.grandTotal },
+  })) return null;
+  return `消費税額が税率計算（${rate.toString()}%）と一致しません。`;
+}
+
 /** Both sale approval and issuance use the same displayed lines and arithmetic. */
 export function readDigitalQuotationSale(
   raw: unknown,

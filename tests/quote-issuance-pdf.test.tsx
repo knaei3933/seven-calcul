@@ -91,6 +91,8 @@ describe("quotation issuance canonical PDF", () => {
       `<!doctype html><html lang="ja"><body><article id="quote-preview"></article></body></html>`
     ));
     vi.stubGlobal("fetch", vi.fn());
+    // テスト用入力だけの見積は利益0円なので、発行前の確認には同意する。
+    vi.stubGlobal("confirm", vi.fn(() => true));
     vi.stubGlobal("matchMedia", vi.fn().mockImplementation((query: string) => ({
       matches: false,
       media: query,
@@ -102,6 +104,63 @@ describe("quotation issuance canonical PDF", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it("asks before issuing below cost and issues only after confirmation", async () => {
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== "/api/quotations") throw new Error(`unexpected fetch: ${String(url)}`);
+      const body = JSON.parse(String((init?.body as FormData).get("payload"))) as QuotationRecordInput;
+      return jsonResponse({ record: { id: 1, quotationNumber: body.quotationNumber }, created: true }, 201);
+    });
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(fetchMock));
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal("confirm", confirm);
+    const user = userEvent.setup();
+    render(<QuotePage />);
+    await fillRequiredIssueFields(user);
+    await user.clear(screen.getByTestId("panel-price-input"));
+    await user.type(screen.getByTestId("panel-price-input"), "1");
+    await user.tab();
+
+    await user.click(screen.getByTestId("save-history"));
+    expect(confirm).toHaveBeenCalledWith("原価を下回っています。このまま発行しますか？");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("save-history")).toBeEnabled();
+
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByTestId("save-history"));
+    await screen.findByTestId("issue-success");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask for confirmation when the sale is above cost", async () => {
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String((init?.body as FormData).get("payload"))) as QuotationRecordInput;
+      return jsonResponse({ record: { id: 1, quotationNumber: body.quotationNumber }, created: true }, 201);
+    }));
+    const confirm = vi.fn();
+    vi.stubGlobal("confirm", confirm);
+    await issueQuotation(userEvent.setup());
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("shows the server reason when the sale approval is refused for the tax", async () => {
+    sessionStorage.setItem(QUOTATION_DRAFT_KEY, JSON.stringify(digitalIssueDraft(1, "0.3")));
+    vi.stubGlobal("fetch", jsonResponseForPreviewOr(async (url: RequestInfo | URL) => {
+      if (String(url) !== "/api/quotations/sale-price-approval") throw new Error(`unexpected fetch: ${String(url)}`);
+      return jsonResponse({ error: "digital_sales_tax_mismatch", message: "サーバーが返した理由" }, 400);
+    }));
+    const user = userEvent.setup();
+    render(<QuotePage salePriceApprovalAccess />);
+    await fillRequiredIssueFields(user);
+    const taxCell = screen.getByLabelText("消費税");
+    await user.clear(taxCell);
+    await user.type(taxCell, "1");
+    await user.tab();
+    await user.click(screen.getByTestId("save-history"));
+    expect(await screen.findByText("サーバーが返した理由", { exact: false })).toBeInTheDocument();
   });
 
   it.each([

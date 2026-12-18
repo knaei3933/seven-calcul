@@ -389,6 +389,71 @@ describe("quotation issuance with digital film master prices", () => {
     } });
   });
 
+  it("explains that revising an expired original cannot extend its validity", async () => {
+    const fixture = await saleFixture("S7-EXPIRED-REVISION-SOURCE", "600000");
+    const { record: expired } = await saveIssuedQuotation(
+      { ...fixture.edited, validUntil: "2000-01-01" },
+      author.id, author.role, Buffer.from("%PDF-atomic"), "expired.pdf", null,
+    );
+    const revision = await saleFixture("S7-EXPIRED-REVISION-R", "610000");
+    const response = await post({
+      ...revision.edited,
+      validUntil: "2099-10-15",
+      payload: { ...revision.edited.payload, revisionOf: expired.quotationNumber },
+    });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "digital_sale_price_approval_required",
+      message: "有効期限が切れた見積の改訂では有効期限を延長できません。新しい見積として作成してください。",
+    });
+    expect(await getQuotationByNumber("S7-EXPIRED-REVISION-R")).toBeNull();
+  });
+
+  it.each(["600000", null])("names the tax as the cause when only the consumption tax differs (subtotal %s)", async (subtotal) => {
+    const fixture = await saleFixture(`S7-TAX-CAUSE-${subtotal}`, subtotal);
+    const source = subtotal === null ? fixture.automatic : fixture.edited;
+    const tax = String(Number(source.tax) - 1);
+    const grandTotal = String(Number(source.subtotal) + Number(tax));
+    const wrongTax = { ...source, tax, grandTotal, payload: { ...source.payload, taxDisplay: tax, grandTotalDisplay: grandTotal } };
+    const response = await post(wrongTax);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "digital_sales_tax_mismatch",
+      message: "消費税額が税率計算（10%）と一致しません。",
+    });
+    const approval = await approveSale({ ...fixture, edited: wrongTax });
+    expect(approval.status).toBe(400);
+    await expect(approval.json()).resolves.toMatchObject({ message: "消費税額が税率計算（10%）と一致しません。" });
+  });
+
+  it("recomputes the stored profit audit on the server instead of trusting the client", async () => {
+    const fixture = await saleFixture("S7-SERVER-PROFIT-AUDIT", "600000");
+    const response = await post({
+      ...fixture.edited,
+      payload: {
+        ...fixture.edited.payload,
+        profitAudit: { profitMarginPercent: "99", totalProfit: "999999", totalCostPerPiece: "0" },
+      },
+    });
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(201);
+    const audit = body.record.payload.profitAudit;
+    const { filmUnitPrices: _masterPrices, ...parameters } = defaultParameters;
+    const result = await calculate({ ...selectedRequest, parameters });
+    const c = result.costPerPieceComponents;
+    const qty = D(result.quantity);
+    const cost = D(c.variableProcessing).plus(c.fixedLot).plus(c.bulk).plus(c.film)
+      .plus(D(result.setupCostUnit).times(result.setupQuantity).div(qty))
+      .plus(D(result.customCharge).div(qty));
+    const price = D("600000").div(qty);
+    expect(audit.totalCostPerPiece).toBe(cost.toString());
+    expect(audit.proposedPricePerPiece).toBe(price.toString());
+    expect(audit.profitPerPiece).toBe(price.minus(cost).toString());
+    expect(audit.profitMarginPercent).toBe(price.minus(cost).div(price).times(100).toString());
+    expect(audit.totalRevenue).toBe("600000");
+    expect(audit.totalProfit).toBe(D("600000").minus(cost.times(qty)).toString());
+  });
+
   it("explains to a non-member issuer why the manual sale is refused and what to do", async () => {
     const fixture = await saleFixture("S7-SELF-SALE-FORBIDDEN", "600000");
     const outsider = await createUser({

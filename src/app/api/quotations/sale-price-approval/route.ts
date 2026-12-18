@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/api-auth";
 import { canManageDigitalFilmPrices, signDigitalSalePriceApproval } from "@/lib/digital-film-authority";
+import { digitalSaleTaxMismatchMessage } from "@/lib/digital-quotation-sale";
 import { readIssuableDigitalQuotationSale } from "@/lib/digital-quotation-sale-authority";
 
 export const runtime = "nodejs";
@@ -17,7 +18,12 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "invalid_sale_price_approval" }, { status: 400 });
     }
     const sale = await readIssuableDigitalQuotationSale(body, resultHash, body?.revisionOf, user);
-    if (!sale) return NextResponse.json({ error: "invalid_sale_price_approval" }, { status: 400 });
+    if (!sale) {
+      const taxMessage = digitalSaleTaxMismatchMessage(body);
+      return NextResponse.json(taxMessage
+        ? { error: "digital_sales_tax_mismatch", message: taxMessage }
+        : { error: "invalid_sale_price_approval" }, { status: 400 });
+    }
     const approval = signDigitalSalePriceApproval(user, resultHash, sale);
     if (!approval) return NextResponse.json({ error: "forbidden" }, { status: 403 });
     return NextResponse.json({ approval });

@@ -13,6 +13,7 @@ test("history detail uses the stored canonical quotation PDF", async ({ page }) 
   await page.getByPlaceholder("株式会社◯◯").fill(customerName);
   await page.getByPlaceholder("製品名を入力").fill(productName);
   await expect(page.getByTestId("save-history")).toBeEnabled();
+  page.once("dialog", (dialog) => void dialog.accept()); // 利益0円の確認
   await page.getByTestId("save-history").click();
   await expect(page.getByTestId("issue-success")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("link", { name: "見積履歴" }).click();

@@ -25,16 +25,17 @@ import {
   signIssuedDigitalSaleApproval,
   verifyDigitalSalePriceApproval,
 } from "@/lib/digital-film-authority";
-import { digitalSalesDisplay, issuedDigitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay, type DigitalQuotationSale } from "@/lib/digital-quotation-sale";
+import { digitalSaleTaxMismatchMessage, digitalSalesDisplay, issuedDigitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay, type DigitalQuotationSale } from "@/lib/digital-quotation-sale";
 import {
   canSelfApproveDigitalQuotationSale,
   getReusableDigitalQuotationSale,
+  isExpiredIssuedDigitalOriginal,
   readIssuableDigitalQuotationSale,
 } from "@/lib/digital-quotation-sale-authority";
 import { getIssuedGravureQuotation } from "@/lib/gravure-quotation-revision";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
-import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
+import { calculateAutomaticQuotation, COPPER_TARGET_MARGIN_RATE, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
 import { activeMaterialWidthMm, type PurchaseOrderSnapshot } from "@/lib/purchase-order";
 import { CALCULATION_VERSION, defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
 import { withFilmFormula, type FilmFormulaOptions } from "@/lib/size-calculations";
@@ -409,10 +410,8 @@ async function verifyDigitalIssuance(
   const lines = digitalSalesDisplay({ ...quotation.display, setupQuantity: quotation.setupQuantity.toString() });
   const mismatched = mismatchedDigitalSalesFields(input, lines, quotation.display);
   if (mismatched.length > 0) {
-    const sale = await readIssuableDigitalQuotationSale(
-      { ...input, quantity: result.quantity, filmOrderLengthM: result.film.orderLengthM, bulkUsageMl: result.bulkUsageMl },
-      input.resultHash, revisionOf, user,
-    );
+    const saleInput = { ...input, quantity: result.quantity, filmOrderLengthM: result.film.orderLengthM, bulkUsageMl: result.bulkUsageMl };
+    const sale = await readIssuableDigitalQuotationSale(saleInput, input.resultHash, revisionOf, user);
     let approval = sale && verifyDigitalSalePriceApproval(approvals.sale, user, input.resultHash, sale);
     const original = approval ? null : await getReusableDigitalQuotationSale(input, revisionOf, user);
     if (sale && !approval && !original
@@ -423,9 +422,16 @@ async function verifyDigitalIssuance(
       approval = issueIssuerSaleApproval(user, input.resultHash, sale);
     }
     if (!approval && !original) {
+      const taxMessage = sale ? null : digitalSaleTaxMismatchMessage(saleInput);
+      if (taxMessage) {
+        return NextResponse.json({ error: "digital_sales_tax_mismatch", message: taxMessage, fields: mismatched }, { status: 409 });
+      }
+      const expired = sale && !existing && revisionOf && await isExpiredIssuedDigitalOriginal(originalRecord, user);
       return NextResponse.json({
         error: sale ? "digital_sale_price_approval_required" : "digital_sales_amount_mismatch",
-        message: sale
+        message: expired
+          ? "有効期限が切れた見積の改訂では有効期限を延長できません。新しい見積として作成してください。"
+          : sale
           ? "手入力した販売金額には、発行する見積書の所属会社の担当者または原反マスター管理者の承認が必要です。このアカウントには承認権限がないため、もう一度発行しても拒否されます。所属会社の担当者に発行を依頼するか、販売金額を自動計算に戻してください。"
           : "見積書の販売明細・端数調整と合計金額が一致しません。明細を確認するか、再計算してから発行してください。",
         fields: mismatched,
@@ -450,6 +456,7 @@ async function verifyDigitalIssuance(
     Object.assign(input, { pricePerPiece, subtotal, tax, grandTotal });
     Object.assign(input.payload, lines);
   }
+  const profitAudit = serverProfitAudit(input, result);
   input.quantity = result.quantity;
   input.filmOrderLengthM = result.film.orderLengthM;
   input.filmMeterPrice = result.film.unitPrice;
@@ -462,6 +469,7 @@ async function verifyDigitalIssuance(
     digitalFilmPricing: { ...pricing, pricesHash, verifiedAt: new Date().toISOString() },
     filmMeterPrice: input.filmMeterPrice,
     filmCostPerPiece: input.filmCostPerPiece,
+    profitAudit,
     calculationChecklistSnapshot: {
       ...checklist,
       film: result.film,
@@ -469,6 +477,48 @@ async function verifyDigitalIssuance(
     },
   };
   return null;
+}
+
+/** 이익 기록은 클라이언트 값을 믿지 않고 서버 계산 원가와 확정된 판매 금액으로 만든다. */
+function serverProfitAudit(input: QuotationRecordInput, result: CostResult) {
+  const quantity = D(result.quantity);
+  const cost = result.costPerPieceComponents;
+  const fillingCost = D(cost.variableProcessing).plus(cost.fixedLot);
+  const totalCost = fillingCost.plus(cost.bulk).plus(cost.film)
+    .plus(D(result.setupCostUnit).times(result.setupQuantity).div(quantity))
+    .plus(D(result.copperPlateCost).div(quantity))
+    .plus(D(result.customCharge).div(quantity));
+  const revenue = parseSalesDisplay(input.subtotal) ?? D(0);
+  const price = revenue.div(quantity);
+  const profit = price.minus(totalCost);
+  const margin = price.gt(0) ? profit.div(price) : D(0);
+  const targetMargin = D(input.targetMargin);
+  const adjustment = input.payload.adjustmentDisplay;
+  return {
+    basis: "displayed-subtotal",
+    printingMethod: result.printingMethod,
+    quantity: result.quantity,
+    fillingCostPerPiece: fillingCost.toString(),
+    filmCostPerPiece: cost.film,
+    copperPlateCostPerPiece: result.copperPlateCostPerPiece,
+    customLotCost: result.customCharge,
+    setupCost: result.setupCostUnit,
+    setupQuantity: result.setupQuantity,
+    totalCostPerPiece: totalCost.toString(),
+    proposedPricePerPiece: price.toString(),
+    linePricePerPiece: String(input.pricePerPiece),
+    adjustment: typeof adjustment === "string" && adjustment !== "-" ? adjustment : "0",
+    profitPerPiece: profit.toString(),
+    profitMarginRate: margin.toString(),
+    profitMarginPercent: margin.times(100).toString(),
+    markupRate: (totalCost.gt(0) ? profit.div(totalCost) : D(0)).toString(),
+    targetMarginRate: targetMargin.toString(),
+    targetMarginPercent: targetMargin.times(100).toString(),
+    copperTargetMarginRate: COPPER_TARGET_MARGIN_RATE.toString(),
+    totalRevenue: revenue.toString(),
+    totalProfit: revenue.minus(totalCost.times(quantity)).toString(),
+    recordedAt: new Date().toISOString(),
+  };
 }
 
 function isGravureIssuance(input: QuotationRecordInput): boolean {
@@ -735,6 +785,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     delete input.payload.digitalSalePriceApproval;
     delete input.payload.digitalFilmPricing;
     delete input.payload.digitalSalePricing;
+    delete input.payload.profitAudit;
     const existing = await getQuotationByNumber(input.quotationNumber);
     if (existing && !canMutateQuotation(user, existing)) {
       return NextResponse.json({ error: "forbidden" }, { status: 403 });

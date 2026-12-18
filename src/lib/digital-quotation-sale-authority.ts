@@ -8,7 +8,12 @@ import {
   isMasterQuotationAdmin,
 } from "./quotation-access";
 import type { QuotationRecord, QuotationRecordInput } from "./quotation-shared";
-import { canReuseQuotationValidity, getQuotationByNumber, getQuotationPdfDownloadMeta } from "./quotation-store";
+import {
+  canReuseQuotationValidity,
+  getQuotationByNumber,
+  getQuotationPdfDownloadMeta,
+  isQuotationValidityExpired,
+} from "./quotation-store";
 
 async function getIssuedDigitalSale(resultHash: string, revisionOf: unknown, user: AuthenticatedUser) {
   if (typeof revisionOf !== "string" || !revisionOf.trim()) return null;
@@ -35,6 +40,14 @@ export async function readIssuableDigitalQuotationSale(
   if (sale || !canManageDigitalFilmPrices(user)) return sale;
   const original = await getIssuedDigitalSale(resultHash, revisionOf, user);
   return original ? readDigitalQuotationSale(input, original) : null;
+}
+
+/** 유효기한이 지난 자기 회사 발행본의 개정인지(거절은 그대로, 안내 문구만 구분한다). */
+export async function isExpiredIssuedDigitalOriginal(originalRecord: QuotationRecord | null, user: AuthenticatedUser) {
+  return Boolean(originalRecord && originalRecord.payload.printingMethod === "digital"
+    && isQuotationValidityExpired(originalRecord.validUntil)
+    && canPerformOwnerWorkflowAction(user, originalRecord)
+    && await getQuotationPdfDownloadMeta(originalRecord.id));
 }
 
 /**

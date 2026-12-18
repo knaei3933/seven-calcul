@@ -53,6 +53,7 @@ test("A4 quotation page issues once and downloads the canonical PDF", async ({ p
   await page.getByTestId("fill-test-data").click();
   await page.getByPlaceholder("株式会社◯◯").fill("E2E株式会社");
   await expect(page.getByTestId("save-history")).toBeEnabled();
+  page.once("dialog", (dialog) => void dialog.accept()); // 利益0円の確認
   await page.getByTestId("save-history").click();
   await expect(page.getByTestId("issue-success")).toBeVisible({ timeout: 15_000 });
 
@@ -112,6 +113,7 @@ test("quote and history download the same canonical PDF bytes", async ({ page })
   await page.getByTestId("fill-test-data").click();
   await page.getByPlaceholder("株式会社◯◯").fill(customerName);
   await expect(page.getByTestId("save-history")).toBeEnabled();
+  page.once("dialog", (dialog) => void dialog.accept()); // 利益0円の確認
   await page.getByTestId("save-history").click();
   await expect(page.getByTestId("issue-success")).toBeVisible({ timeout: 60_000 });
 

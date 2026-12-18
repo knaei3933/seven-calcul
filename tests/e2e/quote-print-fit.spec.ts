@@ -170,6 +170,7 @@ test.describe("quote PDF single-page fit", () => {
     await page.locator('[aria-label="備考"]').fill(`備考検証。`.repeat(40));
     await expect(page.getByTestId("save-history")).toBeEnabled();
     await expect.poll(() => page.evaluate(() => document.querySelector<HTMLElement>(".quote-a4-fit")?.style.getPropertyValue("--quote-a4-fit-scale") || ""), { timeout: 5000 }).not.toBe("");
+    page.once("dialog", (dialog) => void dialog.accept()); // 利益0円の確認
     await page.getByTestId("save-history").click();
     await expect(page.getByTestId("issue-success")).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => page.evaluate(() => Boolean(document.getElementById("quote-pdf-capture-host")))).toBe(false);
