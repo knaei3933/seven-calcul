@@ -120,7 +120,7 @@ describe("gravure master foundation", () => {
   });
   it("hashes the approved canonical public projection vector byte-for-byte", async () => {
     const vector = {
-      calculationVersion: "2026-10.2-gravure-master",
+      calculationVersion: "2026-12.1-gravure-master",
       candidates: [{
         adjustedQuantity: "10000",
         filmTotalYen: "100000",
@@ -142,7 +142,7 @@ describe("gravure master foundation", () => {
       selectedCandidateId: "Y-556-1-2000-10000",
       size: { lengthMm: "120", widthMm: "60" },
     };
-    expect(sha256Canonical(vector)).toBe("bc6c61cb9e98a275be89a1b2fb520938bf9205df640fb1afe433bfbee5e3480e");
+    expect(sha256Canonical(vector)).toBe("decc7328c4b2972ed941a5492589c0653bd5e2b6307b554810128297532c011e");
   });
 
   it("falls back exactly to the current Y matrix and retains source composition", () => {
@@ -409,7 +409,7 @@ describe("gravure master foundation", () => {
     const adminPayload = await adminResponse.json();
     if (adminResponse.status !== 200) console.error("admin calculate failure", adminPayload);
     expect(adminResponse.status).toBe(200);
-    expect(adminPayload.result.audit.calculationVersion).toBe("2026-10.2-gravure-master");
+    expect(adminPayload.result.audit.calculationVersion).toBe("2026-12.1-gravure-master");
     expect(adminPayload.pricingSnapshot.id).toBeTruthy();
     expect(adminPayload.calculationRequest.gravureYRows).toHaveLength(12);
     expect(adminPayload.calculationRequest.gravureParameters.petUnitPriceYenPerKg).toBeTruthy();
@@ -421,7 +421,7 @@ describe("gravure master foundation", () => {
     }));
     expect(sevenAdminResponse.status).toBe(200);
     const sevenAdminPayload = await sevenAdminResponse.json();
-    expect(sevenAdminPayload.result.audit.calculationVersion).toBe("2026-10.2-gravure-master");
+    expect(sevenAdminPayload.result.audit.calculationVersion).toBe("2026-12.1-gravure-master");
     expect(sevenAdminPayload.pricingSnapshot.id).toBeTruthy();
     expect(sevenAdminPayload.calculationRequest.gravureYRows).toHaveLength(12);
     expect(sevenAdminPayload.returnedProjection.publicProjectionHash).toBeTruthy();
@@ -431,7 +431,7 @@ describe("gravure master foundation", () => {
     }));
     expect(userResponse.status).toBe(200);
     const userPayload = await userResponse.json();
-    expect(userPayload.result.audit.calculationVersion).toBe("2026-10.2-gravure-master");
+    expect(userPayload.result.audit.calculationVersion).toBe("2026-12.1-gravure-master");
     expect(userPayload.pricingSnapshot.id).toBeTruthy();
     expect(userPayload.calculationRequest.gravureYRows).toHaveLength(12);
     expect(userPayload.calculationRequest.gravureParameters.petUnitPriceYenPerKg).toBeTruthy();
@@ -506,7 +506,7 @@ describe("gravure master foundation", () => {
       deliveryDate: "",
       paymentTerms: "",
       notes: "",
-      calculationVersion: "2026-10.2-gravure-master",
+      calculationVersion: "2026-12.1-gravure-master",
       resultHash: userPayload.result.audit.resultJsonSha256,
       payload: {
         customerPostalCode: "1234567",

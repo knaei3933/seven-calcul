@@ -143,7 +143,8 @@ describe("automatic quotation pricing", () => {
     };
     const expected = {
       1: { processing: "111409.4", fill: "8.6", film: "199.2", filmAmount: "338640", copper: "137984", subtotal: "734624" },
-      2: { processing: "199438.1", fill: "11.6", film: "199.3", filmAmount: "697550", copper: "133056", subtotal: "1178606" },
+      // 60×80 2연은 전용 마스터로 피치당 2개(오너 답 12/18): 필요 길이·필름이 이전(1개/피치)의 약 절반.
+      2: { processing: "199438.1", fill: "12.9", film: "199.9", filmAmount: "339830", copper: "133056", subtotal: "859886" },
       3: { processing: "319939.8", fill: "27.7", film: "199.8", filmAmount: "699300", copper: "137984", subtotal: "1668284" },
     } as const;
     for (const connected of [1, 2, 3] as const) {

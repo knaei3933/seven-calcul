@@ -4484,3 +4484,5 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
   .sale-adjust-inputs { margin-left: 0; }
   .sale-adjust-grid { grid-template-columns: repeat(2, auto); }
 }
+.sale-adjust-actual { margin-left: 6px; font-weight: 400; color: var(--muted, #5f6368); }
+.sale-adjust-note { margin: 0; font-size: 12px; color: var(--muted, #5f6368); align-self: center; }

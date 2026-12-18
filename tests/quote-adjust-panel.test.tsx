@@ -156,9 +156,10 @@ describe("sale price adjustment panel", () => {
     expect(marginInput.value).toBe("40.5");
     await user.tab();
     await waitFor(() => {
-      // blur 확정 후: 입력 칸은 반영된 실제 이익률로, 표시도 40.6%대.
-      expect((screen.getByTestId("panel-margin-input") as HTMLInputElement).value).toBe("40.61");
+      // blur 확정 후에도 친 이익률(40.5)은 그대로고, 실제 이익률은 옆에 작게 표시된다.
+      expect((screen.getByTestId("panel-margin-input") as HTMLInputElement).value).toBe("40.5");
       expect(screen.getByTestId("panel-margin-display").textContent).toContain("40.6");
+      expect(screen.getByTestId("panel-margin-actual").textContent).toContain("40.6");
     });
 
     const priceInput = screen.getByTestId("panel-price-input") as HTMLInputElement;
@@ -239,13 +240,145 @@ describe("sale price adjustment panel", () => {
 
     await user.click(screen.getByTestId("panel-reset-auto"));
     await waitFor(() => {
-      const draft = digitalDraft();
-      const cost = draftCostPerPiece(draft);
-      // 목표 이익률(기본 40%)의 자동 판매가로 돌아온다.
-      const automaticPrice = cost.div(D("0.6"));
-      const shown = readDecimal("panel-profit-per-piece").plus(cost);
-      expect(shown.minus(automaticPrice).abs().lt(1)).toBe(true);
+      // 목표 이익률(기본 40%)의 자동 판매가로 돌아온다(단가 0.1엔 올림으로 실이익률은 40% 근처).
+      const margin = parseSheetNumber(screen.getByTestId("panel-margin-display").textContent!.replace("%", ""));
+      expect(margin.gte(39.5)).toBe(true);
+      expect(margin.lte(40.2)).toBe(true);
+      // 이익률 입력칸도 자동값(실이익률)으로 되돌아간다.
+      expect((screen.getByTestId("panel-margin-input") as HTMLInputElement).value).toBe(margin.toDecimalPlaces(2).toString());
     });
+  });
+});
+
+describe("sale panel freeze and reissue consistency", () => {
+  it("freezes the filling line when the panel margin is edited and absorbs the difference as an adjustment", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+
+    // 자동 줄 값을 먼저 기록한다(편집 후 동일해야 한다).
+    const fillingBefore = screen.getByLabelText("充填・加工金額").textContent;
+    const filmBefore = screen.getByLabelText("フィルム金額").textContent;
+    expect(parseSheetNumber(fillingBefore!).gt(0)).toBe(true);
+
+    await user.clear(screen.getByTestId("panel-margin-input"));
+    await user.type(screen.getByTestId("panel-margin-input"), "50");
+    await user.tab();
+
+    // 줄 금액은 고정되고, 소계−줄 합이 단순조정으로 파생된다.
+    expect(screen.getByLabelText("充填・加工金額").textContent).toBe(fillingBefore);
+    expect(screen.getByLabelText("フィルム金額").textContent).toBe(filmBefore);
+    const lineSum = parseSheetNumber(fillingBefore!).plus(parseSheetNumber(filmBefore!));
+    const subtotal = parseSheetNumber(screen.getByTestId("panel-sale-total").textContent!);
+    const adjustment = screen.getByLabelText("端数調整").textContent!;
+    const adjustmentValue = adjustment.trim() === "-" ? D(0) : parseSheetNumber(adjustment);
+    expect(lineSum.plus(adjustmentValue).eq(subtotal)).toBe(true);
+    // 이익률 50% → 판매 단가 = 원가 ÷ 0.5(소수 1자리 올림) → 소계는 그 ×수량.
+    const cost = draftCostPerPiece(digitalDraft());
+    const expectedPrice = cost.div(D("0.5")).toDecimalPlaces(1, Decimal.ROUND_UP);
+    expect(subtotal.eq(expectedPrice.times(10000).floor())).toBe(true);
+  });
+
+  it("lets later line edits move the subtotal after an earlier edit filled it", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+
+    // 첫 편집: 充填単価 90 → 소계 1,125,000(90×10,000+225,000).
+    const fillingUnit = screen.getByLabelText("充填・加工単価");
+    await user.clear(fillingUnit);
+    await user.type(fillingUnit, "90");
+    await user.tab();
+    await waitFor(() => expect(screen.getByLabelText("小計")).toHaveTextContent("1,125,000"));
+
+    // 두 번째 편집: 充填金額 1,200,000 → 소계가 1,425,000으로 다시 계산된다(H2).
+    const fillingAmount = screen.getByLabelText("充填・加工金額");
+    await user.clear(fillingAmount);
+    await user.type(fillingAmount, "1200000");
+    await user.tab();
+    await waitFor(() => expect(screen.getByLabelText("小計")).toHaveTextContent("1,425,000"));
+    // 화면 값 = 전송 값: 단가 표시도 120으로 갱신된다.
+    expect(screen.getByLabelText("充填・加工単価")).toHaveTextContent("120");
+  });
+
+  it("sends the typed film amount as displayed instead of the clamped value", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+
+    const filmAmount = screen.getByLabelText("フィルム金額");
+    await user.clear(filmAmount);
+    await user.type(filmAmount, "250000");
+    await user.tab();
+    await waitFor(() => expect(filmAmount).toHaveTextContent("250,000"));
+
+    // 이후 판매가 패널 편집에도 필름 금액(화면 값)은 유지된다.
+    await user.clear(screen.getByTestId("panel-margin-input"));
+    await user.type(screen.getByTestId("panel-margin-input"), "50");
+    await user.tab();
+    await waitFor(() => {
+      expect(screen.getByLabelText("フィルム金額")).toHaveTextContent("250,000");
+      const subtotal = parseSheetNumber(screen.getByTestId("panel-sale-total").textContent!);
+      const lineSum = parseSheetNumber(screen.getByLabelText("充填・加工金額").textContent!)
+        .plus(parseSheetNumber("250,000"));
+      const adjustmentCell = screen.getByLabelText("端数調整").textContent!;
+      const adjustment = adjustmentCell.trim() === "-" ? D(0) : parseSheetNumber(adjustmentCell);
+      expect(lineSum.plus(adjustment).eq(subtotal)).toBe(true);
+    });
+  });
+
+  it("shows the panel read-only with a note for gravure quotes", async () => {
+    const { calculatePouchCost } = await import("@/lib/calculation");
+    const { buildQuotationDraft } = await import("@/lib/quotation-draft");
+    const { defaultGravureYSupplierRows } = await import("@/lib/sasche-gravure");
+    const request: Parameters<typeof calculatePouchCost>[0] = {
+      spec: {
+        sizeKey: "round-60x80", fillMlPerChamber: "3", connectedChambers: 1,
+        fillingMethod: "hopper", fillingLanes: 4, colorCount: 4, isCustom: false,
+        bulkUnitPrice: "0", skuCount: 1, skuNames: [""], skuQuantities: ["10000"],
+      },
+      quantity: "10000",
+      printingMethod: "gravure",
+      gravureYRows: defaultGravureYSupplierRows().map((row) => ({
+        ...row, supplierUnitPriceYenPerM: "110", effectiveFrom: "2026-10-01", effectiveTo: "2099-12-31",
+      })),
+      targetMargins: ["0.3"],
+    };
+    const result = calculatePouchCost(request);
+    const draft = buildQuotationDraft(result, {
+      quotationNumber: "",
+      sourceHash: result.audit.resultJsonSha256,
+      resultHash: result.audit.resultJsonSha256,
+      widthMm: "60",
+      lengthMm: "80",
+      connected: "1",
+      skuNames: ["テスト製品"],
+      targetMargin: "0.3",
+      printingMethod: "gravure",
+      filmComposition: "PET12+AL7+PET12+LLDPE50μ",
+      parameters: defaultParameters,
+      lossRate: defaultParameters.lossRate,
+      bulkUnitPrice: "0",
+      webWidthMm: 556,
+      lanes: 4,
+      pitchMm: "86",
+      pitchAddMm: "6",
+      prodMultiplier: 1,
+      colorCount: 4,
+    });
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(draft));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+    // 그라비아는 판매 단가·이익률 입력이 없다(읽기 전용) + 안내 문구.
+    expect(screen.getByTestId("panel-gravure-note")).toHaveTextContent("グラビアは明細で調整");
+    expect(screen.queryByTestId("panel-price-input")).toBeNull();
+    expect(screen.queryByTestId("panel-margin-input")).toBeNull();
+    // 숫자 표시는 유지된다.
+    expect(screen.getByTestId("panel-cost-per-piece")).toBeVisible();
+    expect(screen.getByTestId("panel-margin-display")).toBeVisible();
   });
 });
 

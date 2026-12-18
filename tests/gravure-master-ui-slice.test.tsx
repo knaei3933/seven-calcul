@@ -31,7 +31,7 @@ const redactedProjection = {
     asOf: "2026-10-11",
     view: "redacted" as const,
   },
-  calculationVersion: "2026-10.2-gravure-master",
+  calculationVersion: "2026-12.1-gravure-master",
   printingMethod: "gravure",
   quantity: "500000",
   connectedChambers: 1,

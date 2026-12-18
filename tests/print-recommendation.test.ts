@@ -72,13 +72,17 @@ describe("print recommendation engine", () => {
       skuColorCounts: ["4"],
     };
     const candidates = buildPrintCandidates(context(nearTargetSpec, "150000"));
-    const recommended = candidates.find((candidate) => candidate.recommended)!;
-    expect(candidates).toHaveLength(5);
-    expect(recommended.route).toBe("D");
-    expect(recommended.orderLengthM).toBe("500");
-    expect(recommended.capacityQuantity).toBe("41860");
-    expect(recommended.isExactQuantity).toBe(true);
-    expect(recommended.adjustedQuantity).toBe("150000");
+    // L2: 제작 가능(41,860)이 주문(150,000)에 모자라는 자연 D 계획은 推奨 이 아니다.
+    const naturalDigital = candidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500");
+    expect(naturalDigital).toBeDefined();
+    expect(naturalDigital!.capacityQuantity).toBe("41860");
+    expect(naturalDigital!.isExactQuantity).toBe(true);
+    expect(naturalDigital!.adjustedQuantity).toBe("150000");
+    expect(naturalDigital!.recommended).toBe(false);
+    const recommended = candidates.filter((candidate) => candidate.recommended);
+    for (const candidate of recommended) {
+      expect(D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity))).toBe(true);
+    }
     // 3,500m is closest to the requested quantity; 3,400m is the lower-cost
     // domestic pattern inside the same negotiation window.
     expect(candidates.filter((candidate) => candidate.route === "Y" && !candidate.isFulfilling)
@@ -106,7 +110,11 @@ describe("print recommendation engine", () => {
     });
     const displayed = buildPrintCandidates(digitalContext);
     const shortestFulfilling = displayed.find((candidate) => candidate.orderLengthM === "500");
-    expect(shortestFulfilling?.recommended).toBe(true);
+    // L2: 제작 가능(19,534)이 주문(20,000)에 모자라므로 推奨 은 붙지 않고, 참고로 남는다.
+    expect(shortestFulfilling?.recommended).toBe(false);
+    for (const candidate of displayed.filter((item) => item.recommended)) {
+      expect(D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity))).toBe(true);
+    }
     expect(D(shortestFulfilling!.incrementalFilmTotalYen!).toNumber()).toBe(0);
     expect(D(shortestFulfilling!.incrementalQuantity!).toNumber()).toBe(0);
   });
@@ -173,32 +181,34 @@ describe("print recommendation engine", () => {
     expect(Number(digital[0]?.capacityQuantity)).toBeLessThan(50000);
   });
 
-  it("recommends the cheapest practical candidate within the quantity tolerance", () => {
+  it("does not recommend capacity-short plans when nothing covers the order (L2)", () => {
     const candidates = buildPrintCandidates(context());
-    const recommended = candidates.find((candidate) => candidate.recommended)!;
-    expect(recommended.route).toBe("D");
-    expect(recommended.orderLengthM).toBe("500");
-    expect(recommended.capacityQuantity).toBe("41860");
-    expect(recommended.isExactQuantity).toBe(true);
-    expect(recommended.adjustedQuantity).toBe("133000");
-    expect(recommended.capacityPlanningDifference).toBe("-91140");
-    expect(D(recommended.filmTotalYen).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString()).toBe("218900");
-    expect(D(recommended.surplusRatio)).toEqual(D("0"));
-    const cheaperThanAlternatives = candidates
-      .filter((candidate) => candidate.isFulfilling && candidate.isPractical)
-      .every((candidate) => (
-        D(recommended.filmTotalYen).lte(D(candidate.filmTotalYen))
-        || candidate.id === recommended.id
-      ));
-    expect(cheaperThanAlternatives).toBe(true);
+    // 推奨は容量を満たす候補(Yなど)に付き、容量不足のD計画には付かない。
+    const recommended = candidates.filter((candidate) => candidate.recommended);
+    for (const candidate of recommended) {
+      expect(D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity))).toBe(true);
+      expect(candidate.route).not.toBe("D");
+    }
+    // 自然なD計画(500m・容量41,860)は参照として残る。
+    const natural = candidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500" && candidate.isExactQuantity);
+    expect(natural).toBeDefined();
+    expect(natural!.capacityQuantity).toBe("41860");
+    expect(natural!.adjustedQuantity).toBe("133000");
+    expect(natural!.capacityPlanningDifference).toBe("-91140");
+    expect(D(natural!.filmTotalYen).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString()).toBe("218900");
+    expect(D(natural!.surplusRatio)).toEqual(D("0"));
 
     const smallerOrder = buildPrintCandidates(context(baseSpec, "20000"));
-    const smallestFulfilling = smallerOrder
-      .filter((candidate) => Number(candidate.adjustedQuantity) >= 20000)
+    const smallestDigital = smallerOrder
+      .filter((candidate) => candidate.route === "D" && Number(candidate.adjustedQuantity) >= 20000)
       .sort((left, right) => Number(left.adjustedQuantity) - Number(right.adjustedQuantity))[0];
-    expect(smallestFulfilling.route).toBe("D");
-    expect(smallestFulfilling.orderLengthM).toBe("500");
-    expect(smallestFulfilling.recommended).toBe(true);
+    expect(smallestDigital.orderLengthM).toBe("500");
+    // L2: 500m(容量19,534)は20,000枚に満たないため推奨は付かない。参考として選択は可能。
+    expect(smallestDigital.recommended).toBe(false);
+    expect(smallestDigital.capacityQuantity).toBe("19534");
+    for (const candidate of smallerOrder.filter((item) => item.recommended)) {
+      expect(D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity))).toBe(true);
+    }
   });
 
   it("preserves a selected digital candidate order length", () => {
@@ -424,12 +434,16 @@ describe("print recommendation engine", () => {
       skuFillMlPerChamber: ["3", "3"],
       skuColorCounts: ["4", "4"],
     }, "47000"));
-    const fulfilling = displayed.find((candidate) => candidate.route === "D" && candidate.isFulfilling);
-    expect(fulfilling).toBeDefined();
-    expect(fulfilling!.adjustedSkuQuantities).toEqual(["1000", "46000"]);
-    expect(D(fulfilling!.adjustedSkuQuantities.reduce((total, value) => total.plus(D(value)), D(0))).eq(D(fulfilling!.adjustedQuantity))).toBe(true);
-    expect(fulfilling!.shortagePieces).toBe("0");
-    expect(Number(fulfilling!.capacityQuantity)).toBeLessThan(47000);
+    // 수량을 충족하는 D 계획(1500m)이 먼저 표시되고(推奨 가능), 부족 계획도 참고로 남는다.
+    const covering = displayed.find((candidate) => candidate.route === "D" && candidate.isFulfilling && D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity)));
+    expect(covering).toBeDefined();
+    expect(covering!.adjustedSkuQuantities).toEqual(["1000", "46000"]);
+    expect(D(covering!.adjustedSkuQuantities.reduce((total, value) => total.plus(D(value)), D(0))).eq(D(covering!.adjustedQuantity))).toBe(true);
+    expect(covering!.shortagePieces).toBe("0");
+    expect(Number(covering!.capacityQuantity)).toBeGreaterThanOrEqual(47000);
+    const shortDigital = displayed.find((candidate) => candidate.route === "D" && candidate.isFulfilling && D(candidate.capacityQuantity).lt(D(candidate.adjustedQuantity)));
+    expect(shortDigital).toBeDefined();
+    expect(Number(shortDigital!.capacityQuantity)).toBeLessThan(47000);
   });
 
   it("does not prune the only per-SKU fulfilling domestic combination", () => {
@@ -508,6 +522,26 @@ describe("print recommendation engine", () => {
     expect(candidate!.effectiveLengthM).toBe("900");
     expect(candidate!.surplusLengthM).toBe("0");
     expect(candidate!.shortageLengthM).toBe("100");
+  });
+});
+
+describe("recommendation flag for shortage candidates (L2)", () => {
+  // 제작 가능 장수가 주문 수량에 모자라는 원단 길이 후보는 「推奨」으로 표시하지 않는다.
+  it("never marks a shortage-capacity candidate as recommended", () => {
+    const spec: PouchSpec = { ...baseSpec, sizeKey: "round-60x80", connectedChambers: 3, fillingLanes: 3 };
+    const candidates = buildPrintCandidates(context(spec, "30000"));
+    const shortage = candidates.filter((candidate) => (
+      D(candidate.capacityQuantity).lt(D(candidate.adjustedQuantity))
+    ));
+    expect(shortage.length).toBeGreaterThan(0); // 모자라는 후보가 존재하는 시나리오
+    for (const candidate of shortage) {
+      expect(candidate.recommended).toBe(false);
+    }
+    // 추천(축복) 후보가 있다면 반드시 수량을 충족한다.
+    const recommended = candidates.filter((candidate) => candidate.recommended);
+    for (const candidate of recommended) {
+      expect(D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity))).toBe(true);
+    }
   });
 });
 

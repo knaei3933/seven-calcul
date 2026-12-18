@@ -1020,7 +1020,7 @@ function calculateFilmCost(
     const considered = orderLength.times(multiplier);
     const loss = maxD(params.lossMinM, considered.times(params.lossRate));
     const effective = considered.minus(loss);
-    const actual = effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size.lanes, connectedChambers)).floor();
+    const actual = effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size, connectedChambers)).floor();
     const pricing = actual.div(500).floor().times(500);
     if (pricing.lte(0)) throw validationError("no_priceable_quantity");
     const appliedBand: PriceBand = useLargeLot ? "571to740" : size.priceBand;

@@ -112,6 +112,11 @@ export function readDigitalQuotationSale(
   const bulkMatches = matchesLine(sale.bulkAmountDisplay, sale.bulkUnitDisplay, sale.bulkUsageMl)
     || (sale.bulkUsageMl.gt(0) && sale.bulkUnitDisplay.eq(roundUp1(sale.bulkAmountDisplay.div(sale.bulkUsageMl))));
   const subtotal = lineTotal.plus(sale.adjustmentDisplay);
+  // 販売単価는 두 가지 정합 의미를 모두 인정한다:
+  // ① 소계 ÷ 수량(판매가 패널: 줄 고정 + 端数調整 흡수 시 실제 청구 단가)
+  // ② 줄 합 ÷ 수량(구판 자동 계산·명질 편집 흐름). 어느 쪽이든 산술적으로 일관된다.
+  const unitPriceMatches = sale.pricePerPiece.eq(sale.subtotal.div(sale.quantity))
+    || sale.pricePerPiece.eq(lineTotal.div(sale.quantity));
   if (!matchesLine(sale.fillingAmountDisplay, sale.fillingUnitDisplay, sale.quantity)
     || !bulkMatches
     || !matchesLine(sale.setupAmountDisplay, sale.setupUnitDisplay, sale.setupQuantity)
@@ -119,7 +124,7 @@ export function readDigitalQuotationSale(
     || !matchesLine(sale.customAmountDisplay, sale.customUnitDisplay, sale.customQuantity)
     || !sale.filmAmountDisplay.eq(roundQuotationFilmAmount(sale.filmUnitDisplay, sale.filmOrderLengthM))
     || !sale.filmPouchUnitDisplay.eq(sale.filmAmountDisplay.div(sale.quantity))
-    || !sale.pricePerPiece.eq(lineTotal.div(sale.quantity))
+    || !unitPriceMatches
     || !sale.subtotal.eq(subtotal)
     || !sale.grandTotal.eq(subtotal.plus(sale.tax))) return null;
 

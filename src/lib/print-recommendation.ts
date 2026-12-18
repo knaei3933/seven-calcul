@@ -311,6 +311,11 @@ function createExactQuantityCandidate(
   ) return null;
   const exactSkus = originalSkuQuantities.map((value) => D(value));
   const capacityQuantity = D(candidate.capacityQuantity);
+  // 요청 수량을 제작할 수 없는 발주 길이의 「発注数一致」 변형은 참고용으로만 남긴다(L2):
+  // 충족하지 못하면 fulfilling/practical 이 아니므로 推奨 으로 표시되지 않는다.
+  const coversRequested = capacityQuantity.gte(requested);
+  const shortagePieces = Decimal.max(requested.minus(capacityQuantity), D(0));
+  const surplusPieces = Decimal.max(capacityQuantity.minus(requested), D(0));
   return {
     ...candidate,
     __internal: true,
@@ -321,13 +326,13 @@ function createExactQuantityCandidate(
     adjustedSkuQuantities: exactSkus.map((value) => value.toString()),
     filmCostPerPieceYen: requested.gt(0) ? D(candidate.filmTotalYen).div(requested).toString() : "0",
     quantityDelta: "0",
-    quantityShortfallRatio: "0",
-    surplusPieces: "0",
-    shortagePieces: "0",
-    surplusRatio: "0",
+    quantityShortfallRatio: coversRequested ? "0" : shortagePieces.div(requested).toString(),
+    surplusPieces: surplusPieces.toString(),
+    shortagePieces: shortagePieces.toString(),
+    surplusRatio: coversRequested ? surplusPieces.div(requested).toString() : "0",
     toleranceExceeded: false,
-    isFulfilling: true,
-    isPractical: true,
+    isFulfilling: coversRequested,
+    isPractical: coversRequested,
     isExactQuantity: true,
     selectionTag: "発注数一致",
     recommended: false,
@@ -502,7 +507,7 @@ export function digitalCapacity(
   const effective = considered.minus(loss);
   // N connected chambers form one sellable pouch. With four filling lanes,
   // two 2-connected pouches are produced at each longitudinal pitch.
-  const rawQuantity = effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size.lanes, connectedChambers))
+  const rawQuantity = effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size, connectedChambers))
     .toDecimalPlaces(0, Decimal.ROUND_FLOOR);
   // Production planning uses a 1,000-piece floor. Exact capacity stays visible
   // so the difference between capacity and released plan is auditable.
@@ -1065,7 +1070,13 @@ export function buildPrintCandidates(context: PrintCandidateContext): PrintCandi
   const practicalPool = fulfillingRanked.filter((candidate) => candidate.isPractical);
   // A shortage candidate is reference-only. It must never receive 推奨 status,
   // even when every route would otherwise require reducing the order quantity.
-  const recommendedCandidate = practicalPool[0] ?? fulfillingRanked[0] ?? null;
+  // L2: 제작 가능 장수가 주문 수량에 모자라는 후보도 推奨 이 되지 않는다.
+  const coversAdjusted = (candidate: PrintCandidate) => (
+    D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity))
+  );
+  const recommendedCandidate = practicalPool.filter(coversAdjusted)[0]
+    ?? fulfillingRanked.filter(coversAdjusted)[0]
+    ?? null;
   const pareto = paretoCandidates(candidates);
 
   // Show at most one representative per D/K/Y route. If the recommended

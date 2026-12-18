@@ -30,7 +30,8 @@ import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
 import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
 import { activeMaterialWidthMm, type PurchaseOrderSnapshot } from "@/lib/purchase-order";
-import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
+import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION, isLegacyFilmFormulaVersion } from "@/lib/constants";
+import { withFilmFormula } from "@/lib/size-calculations";
 import { defaultGravureRollParameters, GRAVURE_ROLL_COPPER_PLATE_MINIMUM_YEN } from "@/lib/gravure-roll";
 import { candidateSkuOrderLengthM } from "@/lib/print-recommendation";
 import { quotationOwnerDomainOf, type QuotationRecord, type QuotationRecordInput } from "@/lib/quotation-shared";
@@ -236,10 +237,21 @@ function verifySimulatorCalculation(input: QuotationRecordInput, request: unknow
     || typeof basis.printingMethod !== "string"
     || typeof basis.quantity !== "string"
     || typeof basis.filmOrderLengthM !== "string"
-    || typeof basis.calculationFilmTotal !== "string") return null;
+    || typeof basis.calculationFilmTotal !== "string") {
+    if (process.env.DEBUG_LEGACY_VERIFY === "1") console.error("[legacy-verify] early-null", JSON.stringify({
+      resultHash: input.resultHash.slice(0, 8), basisHash: typeof basis.resultHash === "string" ? basis.resultHash.slice(0, 8) : null,
+      isCalculationRequest: isCalculationRequest(request), hasSnapshot: Boolean(snapshot),
+    }));
+    return null;
+  }
 
   try {
-    const result = calculatePouchCost(request);
+    // 식 변경(2026-12.1) 이전 버전으로 저장된 견적은 저장 당시 식으로 재계산해 검증한다.
+    // 새 식으로 다시 계산하는 것은 사용자가 「再計算」을 눌렀을 때만 한다.
+    const legacyFilmFormula = isLegacyFilmFormulaVersion(input.calculationVersion)
+      ? { legacy: true }
+      : undefined;
+    const result = withFilmFormula(legacyFilmFormula, () => calculatePouchCost(request));
     if (!purchaseOrder && D(result.customCharge).gt(0)) return null;
     const matches = input.resultHash === result.audit.resultJsonSha256
       && hasValidChecklist(snapshot, result, request)

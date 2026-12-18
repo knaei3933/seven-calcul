@@ -4,7 +4,14 @@ export type { SizeKey };
 import { D } from "./decimal";
 
 export const CALCULATION_VERSION = "2026-12.1";
-export const GRAVURE_MASTER_CALCULATION_VERSION = "2026-10.2-gravure-master";
+export const GRAVURE_MASTER_CALCULATION_VERSION = "2026-12.1-gravure-master";
+
+/** 필름 식 변경(2026-12.1) 이전 버전으로 저장된 견적 여부. provenance 검증 시 구 식으로 재계산한다. */
+export function isLegacyFilmFormulaVersion(version: unknown): boolean {
+  return typeof version === "string" && version.trim() !== ""
+    && version !== CALCULATION_VERSION
+    && version !== GRAVURE_MASTER_CALCULATION_VERSION;
+}
 
 /**
  * 連結形式別の充填・加工単価加算率（1連を基準した見積単価への加算）。
@@ -80,8 +87,10 @@ export const sizeMaster: Record<SizeKey, SizeMaster> = {
   "round-60x100": base("round-60x100", "round", "ラウンド 60×100", 60, 100, 4, 580, "571to740", 6, 1),
   "round-60x120": base("round-60x120", "round", "ラウンド 60×120", 60, 120, 4, 556, "lte570", 6, 1),
   "round-70x120": base("round-70x120", "round", "ラウンド 70×120（3連可）", 70, 120, 4, 620, "571to740", 6, 1),
-  "round-60x80-2": base("round-60x80-2", "round", "ラウンド 60×80（2連）", 60, 80, 2, 512, "lte570", 6, 1),
-  "round-70x120-3": base("round-70x120-3", "round", "ラウンド 70×120（3連）", 70, 120, 3, 464, "lte570", 6, 1),
+  // 연결 전용 마스터: lanes = 피치 1번에 나오는 제품 수(오너 답 2026-12-18).
+  // 60×80 2연 = 피치당 2개, 70×120 3연 = 피치당 1개(3연이라면 열 수는 1).
+  "round-60x80-2": { ...base("round-60x80-2", "round", "ラウンド 60×80（2連）", 60, 80, 2, 512, "lte570", 6, 1), perPitchFromLanes: true },
+  "round-70x120-3": { ...base("round-70x120-3", "round", "ラウンド 70×120（3連）", 70, 120, 1, 464, "lte570", 6, 1), perPitchFromLanes: true },
   "circle-70x70": base("circle-70x70", "circle", "丸形 70×70", 70, 70, 4, 620, "571to740", 6, 1),
   "tube-35x60": switchable("tube-35x60", "tube", "チューブ 35×60", 35, 60),
   "tube-35x80": switchable("tube-35x80", "tube", "チューブ 35×80", 35, 80),

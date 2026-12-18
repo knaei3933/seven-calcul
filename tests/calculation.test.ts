@@ -1064,6 +1064,20 @@ describe("3-connected pouch film capacity on a 4-lane web", () => {
     expect(result.film.pricingQuantity).toBe("23000");
   });
 
+  it("makes two 2連 pouches per pitch on the dedicated 60×80 2連 master", () => {
+    // 오너 답(12/18): 60×80 2연은 한 번에 2개. 필요 = 10,000×86÷2000÷0.9 = 477.78m → 발주 500m.
+    // 제작 가능 = (500−80)m ÷ 86mm × 2 = 9,767장(기존 식 4,883장의 2배).
+    const result = calculatePouchCost({
+      spec: { ...baseSpec, sizeKey: "round-60x80-2", connectedChambers: 2, fillingLanes: 2 },
+      quantity: "10000",
+      printingMethod: "digital",
+    });
+    expect(Number(result.film.requiredLengthM)).toBeCloseTo(477.7777778, 4);
+    expect(result.film.orderLengthM).toBe("500");
+    expect(result.film.actualQuantity).toBe("9767");
+    expect(result.film.pricingQuantity).toBe("9500");
+  });
+
   it("charges one pitch per pouch on the dedicated 3連 master", () => {
     const result = calculatePouchCost({
       spec: { ...baseSpec, sizeKey: "round-70x120", connectedChambers: 3, fillingLanes: 3 },

@@ -37,6 +37,8 @@ export interface SizeMaster {
   largeLotWebWidthMm?: number;
   priceBand: PriceBand;
   prodMultiplier: number;
+  /** 연결 전용 마스터(-2/-3): lanes を「피치 1번에 나오는 제품 수」로 그대로 사용한다. */
+  perPitchFromLanes?: boolean;
 }
 
 export interface PouchSpec {

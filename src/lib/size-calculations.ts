@@ -4,17 +4,44 @@ import { D } from "./decimal";
 import { QuotationValidationError } from "./digital-film";
 import type { CostParameters, PriceBand, SizeMaster } from "./types";
 
+export interface FilmFormulaOptions {
+  /** 저장된 calculationVersion(구버전) provenance 검증용: 구 식(연결수÷열수 분수 배율)으로 계산한다. */
+  legacy?: boolean;
+}
+
 /**
  * 한 번의 피치(길이 방향 1스텝)에서 완성되는 판매 가능 파우치 수.
- * 연결실(連)은 원단 폭 방향으로 열을 차지한다. 피치 1회당 완성 제품 수는
- * floor(열수 ÷ 연결수)이고, 남는 열은 다음 피치로 이어받을 수 없으므로
- * 제품 수로 계산에 넣어서는 안 된다. (4열 원단 3연 = 피치당 1개)
+ * - 일반 마스터(1연용 lanes=단실 열 수): 연결실은 폭 방향으로 열을 차지하므로
+ *   floor(열수 ÷ 연결수). 남는 열은 다음 피치로 이어받을 수 없다.
+ * - 연결 전용 마스터(perPitchFromLanes, 예: round-60x80-2/-3): lanes 자체가
+ *   「피치 1번에 나오는 제품 수」이므로 나누지 않는다(오너 답 2026-12-18).
  */
-export function sellablePouchesPerPitch(lanes: number, connectedChambers: number): number {
+export function sellablePouchesPerPitch(
+  size: Pick<SizeMaster, "lanes" | "perPitchFromLanes">,
+  connectedChambers: number,
+): number {
+  if (size.perPitchFromLanes) {
+    const perPitch = Math.max(1, Math.floor(Math.max(0, size.lanes)));
+    return perPitch;
+  }
   const chambers = Math.max(1, Math.floor(connectedChambers));
-  const perPitch = Math.floor(Math.max(0, lanes) / chambers);
+  const perPitch = Math.floor(Math.max(0, size.lanes) / chambers);
   if (perPitch < 1) throw new QuotationValidationError("film_lanes_insufficient_for_connected_chambers");
   return perPitch;
+}
+
+// 구버전 provenance 검증은 동기 계산 안에서만 일어난다(단일 스레드 가정).
+let legacyFilmFormula = false;
+
+/** 저장된 calculationVersion(구버전)의 식으로 동기 계산을 실행한다. */
+export function withFilmFormula<T>(options: FilmFormulaOptions | undefined, run: () => T): T {
+  const previous = legacyFilmFormula;
+  legacyFilmFormula = options?.legacy === true;
+  try {
+    return run();
+  } finally {
+    legacyFilmFormula = previous;
+  }
 }
 
 export function calculateRequiredProductionLength(
@@ -24,11 +51,15 @@ export function calculateRequiredProductionLength(
   connectedChambers = 1,
 ): Decimal {
   const pitch = D(size.lengthMm).plus(size.pitchAddMm);
+  // 구버전(≤2026-10.1) 식을 그대로 재현한다(분수 배율, 0 가드 없음).
+  const factor = legacyFilmFormula
+    ? D(connectedChambers).div(size.lanes)
+    : D(1).div(sellablePouchesPerPitch(size, connectedChambers));
   return D(quantity)
     .div(D(1).minus(lossRate))
     .times(pitch)
     .div(1000)
-    .div(sellablePouchesPerPitch(size.lanes, connectedChambers));
+    .times(factor);
 }
 
 /**

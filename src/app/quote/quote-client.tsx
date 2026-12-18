@@ -1711,14 +1711,20 @@ export default function PrintableQuotationPage({
           ? roundUnit(Decimal.max(targetTotal.minus(bandedFilmAmount).minus(copperAmount), 0).div(totals.quantity))
           : D(0));
     } else {
-      const requestedFilmMeterUnit = parseDecimal(form.filmUnitDisplay)
+      // 수동 m단가는 클램프하지 않는다(범위 밖은 기존 승인 흐름으로 처리). 화면 값 = 전송 값.
+      filmMeterUnit = parseDecimal(form.filmUnitDisplay)
         ?? recommendedFilmMeterUnit(form.filmOrderLengthM);
-      filmMeterUnit = clampFilmMeterUnit(requestedFilmMeterUnit);
-      const filmAmount = filmMeterUnit.times(totals.filmOrderLength);
-      const remainingFillingAmount = Decimal.max(targetTotal.minus(filmAmount).minus(copperAmount), 0);
+      // 充填 잔차는 자동 배분 기준(totals.pricePerPiece)에서 계산한다.
+      // 판매가 패널의 단가(pricePerPieceDisplay)는 절대 되먹이지 않는다(H1).
+      const allocationTargetTotal = totals.pricePerPiece.times(totals.quantity)
+        .minus(bulkAmount).minus(setupAmount).minus(totals.customSaleTotal);
+      const residualFilmAmount = roundQuotationFilmAmount(filmMeterUnit, totals.filmOrderLength);
       fillingUnit = parseDecimal(form.fillingUnitDisplay)
         ?? (totals.quantity.gt(0)
-          ? roundUnit(remainingFillingAmount.div(totals.quantity))
+          ? roundUnit(Decimal.max(
+            allocationTargetTotal.minus(residualFilmAmount).minus(copperAmount),
+            0,
+          ).div(totals.quantity))
           : D(0));
     }
     // フィルム金額は円単位で確定する（円未満は四捨五入）。m単価は小数第1位の切り上げ値を表示する。
@@ -1738,14 +1744,26 @@ export default function PrintableQuotationPage({
     const pouchPricePerPiece = totals.quantity.gt(0)
       ? pouchLineTotal.div(totals.quantity)
       : D(0);
-    const allInPricePerPiece = totals.quantity.gt(0)
-      ? lineTotal.div(totals.quantity)
-      : D(0);
-    const adjustment = form.adjustmentDisplay.trim() === "" ? "-" : form.adjustmentDisplay;
-    const adjustmentAmount = adjustment === "-" ? D(0) : D(adjustment);
-    const subtotal = parseDecimal(form.subtotalDisplay) ?? lineTotal.plus(adjustmentAmount);
+    // 소계 고정(판매가 패널·소계 편집) 시 단순조정은 「소계 − 확정 줄 합」으로 파생된다.
+    // 사용자가 단순조정 셀을 직접 친 경우에는 그 값이 우선한다.
+    const frozenSubtotal = parseDecimal(form.subtotalDisplay);
+    const manualAdjustment = form.adjustmentDisplay.trim() === ""
+      ? null
+      : form.adjustmentDisplay === "-" ? D(0) : parseDecimal(form.adjustmentDisplay);
+    const derivedAdjustment = frozenSubtotal ? frozenSubtotal.minus(lineTotal) : D(0);
+    const adjustmentAmount = manualAdjustment ?? derivedAdjustment;
+    const adjustment = manualAdjustment !== null
+      ? form.adjustmentDisplay
+      : frozenSubtotal
+        ? (derivedAdjustment.eq(0) ? "-" : derivedAdjustment.toString())
+        : "-";
+    const subtotal = frozenSubtotal ?? lineTotal.plus(adjustmentAmount);
     const tax = parseDecimal(form.taxDisplay) ?? quotationSalesTax(subtotal, totals.taxRate);
     const grandTotal = parseDecimal(form.grandTotalDisplay) ?? subtotal.plus(tax);
+    // 저장 단가는 패널·견적서에 보이는 실제 청구 단가(소계 ÷ 수량)와 일치시킨다.
+    const allInPricePerPiece = totals.quantity.gt(0)
+      ? subtotal.div(totals.quantity)
+      : D(0);
 
     return {
       pricePerPiece: allInPricePerPiece.toString(),
@@ -1876,7 +1894,7 @@ export default function PrintableQuotationPage({
     const price = parseDisplayedNumber(raw);
     if (price === null || price.lt(0)) return;
     const subtotal = price.times(salePanel.quantity).floor();
-    applyEditedSubtotal(subtotal, price);
+    applyEditedSubtotal(subtotal);
   };
 
   const commitPanelMargin = (raw: string) => {
@@ -1888,6 +1906,7 @@ export default function PrintableQuotationPage({
     commitPanelPrice(price.toString());
   };
 
+  // 입력 중에는 친 글자를 그대로 두고, 포커스가 빠질 때(blur/Enter) 확정한다.
   const commitPanelPriceDraft = () => {
     if (panelPriceDraft === null) return;
     const raw = panelPriceDraft;
@@ -1895,11 +1914,10 @@ export default function PrintableQuotationPage({
     commitPanelPrice(raw);
   };
 
+  // 이익률 입력은 사용자가 친 값을 그대로 유지한다(실제 이익률은 옆에 작게 표시).
   const commitPanelMarginDraft = () => {
     if (panelMarginDraft === null) return;
-    const raw = panelMarginDraft;
-    setPanelMarginDraft(null);
-    commitPanelMargin(raw);
+    commitPanelMargin(panelMarginDraft);
   };
 
   const resetPanelToAutomatic = () => {
@@ -2181,12 +2199,12 @@ export default function PrintableQuotationPage({
       taxDisplay: tax.toString(),
       grandTotalDisplay: subtotal.plus(tax).toString(),
     };
-    // ユーザーが直接入力した表示値は、この編集の対象項目以外は書き換えない。
+    // 사용자가 편집한 항목(연결 파생 키)만 기록한다. 소계·세금·합계 등 나머지는
+    // 표시 계산(shownTotals)이 매번 다시 계산하므로 이후 편집에 즉시 따라 움직인다.
     const patch: Partial<Record<QuoteFormStringKey, string>> = {};
-    (Object.keys(recalculated) as QuoteFormStringKey[]).forEach((key) => {
+    editedKeys.forEach((key) => {
       const next = recalculated[key];
-      if (next === undefined) return;
-      if (editedKeys.includes(key) || !isManuallySet(key) || form[key] === next) patch[key] = next;
+      if (next !== undefined) patch[key] = next;
     });
     applyPatch(patch);
     return subtotal;
@@ -2373,26 +2391,13 @@ export default function PrintableQuotationPage({
     });
   };
 
-  const applyEditedSubtotal = (subtotal: Decimal, salePricePerPiece?: Decimal) => {
+  const applyEditedSubtotal = (subtotal: Decimal) => {
     if (!shownTotals || !totals?.quantity.gt(0)) return;
     setSaveError("");
-    // 明細（充填・フィルム・銅版など）はユーザーの入力値を優先し、
+    // 明細（充填・フィルム・銅版など）はユーザーの入力値を優先して固定し、
     // 小計との差額は端数調整ラインで吸収する。明細を勝手に再配分しない。
-    const lineTotal = quotationLineTotal({
-      fillingAmount: D(shownTotals.fillingAmount), bulkAmount: D(shownTotals.bulkAmount),
-      setupAmount: D(shownTotals.setupAmount), filmAmount: D(shownTotals.filmAmount),
-      copperAmount: D(shownTotals.copperAmount), customAmount: D(shownTotals.customAmount),
-    });
-    const adjustment = subtotal.minus(lineTotal);
-    const adjustedTax = quotationSalesTax(subtotal, D(form.taxRatePercent).div(100));
-    const patch: Partial<Record<QuoteFormStringKey, string>> = {
-      adjustmentDisplay: adjustment.eq(0) ? "-" : adjustment.toString(),
-      subtotalDisplay: subtotal.toString(),
-      taxDisplay: adjustedTax.toString(),
-      grandTotalDisplay: subtotal.plus(adjustedTax).toString(),
-    };
-    if (salePricePerPiece) patch.pricePerPieceDisplay = salePricePerPiece.toString();
-    applyPatch(patch);
+    // 端数調整・税・合計は表示計算が小計から毎回再計算するため上書きしない。
+    applyPatch({ subtotalDisplay: subtotal.toString() });
   };
 
   const commitSheetSubtotal = (raw: string, node: HTMLElement) => {
@@ -2412,8 +2417,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, currentDisplay);
       return;
     }
-    const subtotal = D(shownTotals.subtotal);
-    applyPatch({ taxDisplay: tax.toString(), grandTotalDisplay: subtotal.plus(tax).toString() });
+    applyPatch({ taxDisplay: tax.toString() });
   };
 
   const commitSheetGrandTotal = (raw: string, node: HTMLElement) => {
@@ -2445,13 +2449,8 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, currentDisplay);
       return;
     }
-    const subtotal = quotationLineTotal({
-      fillingAmount: D(shownTotals.fillingAmount), bulkAmount: D(shownTotals.bulkAmount),
-      setupAmount: D(shownTotals.setupAmount), filmAmount: D(shownTotals.filmAmount),
-      copperAmount: D(shownTotals.copperAmount), customAmount: D(shownTotals.customAmount),
-    }).plus(adjustment);
-    const tax = quotationSalesTax(subtotal, D(form.taxRatePercent).div(100));
-    applyPatch({ adjustmentDisplay: adjustment.toString(), subtotalDisplay: subtotal.toString(), taxDisplay: tax.toString(), grandTotalDisplay: subtotal.plus(tax).toString() });
+    // 소계·세금·합계는 표시 계산이 단순조정에서 다시 계산한다(사용자가 친 키만 기록).
+    applyPatch({ adjustmentDisplay: adjustment.toString() });
   };
 
   const commitQuantity = (raw: string, node: HTMLElement) => {
@@ -2584,8 +2583,14 @@ export default function PrintableQuotationPage({
                     <div><dt>利益率</dt><dd data-testid="panel-margin-display">{salePanel.marginPercent.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString()}%{salePanel.isManual ? <span className="sale-adjust-manual" data-testid="panel-manual-badge">手動</span> : null}</dd></div>
                   </dl>
                   <div className="sale-adjust-inputs">
-                    <label className="sale-adjust-field"><span>販売単価</span><input data-testid="panel-price-input" aria-label="販売単価" inputMode="decimal" value={panelPriceDraft ?? salePanel.priceText} onChange={(event) => setPanelPriceDraft(event.target.value)} onBlur={commitPanelPriceDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
-                    <label className="sale-adjust-field"><span>利益率（%）</span><input data-testid="panel-margin-input" aria-label="利益率" inputMode="decimal" value={panelMarginDraft ?? salePanel.marginText} onChange={(event) => setPanelMarginDraft(event.target.value)} onBlur={commitPanelMarginDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                    {form.printingMethod === "gravure" ? (
+                      <p className="sale-adjust-note" data-testid="panel-gravure-note">グラビアは明細で調整します。</p>
+                    ) : (
+                      <>
+                        <label className="sale-adjust-field"><span>販売単価</span><input data-testid="panel-price-input" aria-label="販売単価" inputMode="decimal" value={panelPriceDraft ?? salePanel.priceText} onChange={(event) => setPanelPriceDraft(event.target.value)} onBlur={commitPanelPriceDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                        <label className="sale-adjust-field"><span>利益率（%）<span className="sale-adjust-actual" data-testid="panel-margin-actual">実績 {salePanel.marginText}%</span></span><input data-testid="panel-margin-input" aria-label="利益率" inputMode="decimal" value={panelMarginDraft ?? salePanel.marginText} onChange={(event) => setPanelMarginDraft(event.target.value)} onBlur={commitPanelMarginDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                      </>
+                    )}
                     <button className="button secondary small" type="button" data-testid="panel-reset-auto" onClick={resetPanelToAutomatic}>自動値に戻す</button>
                   </div>
                 </div>
