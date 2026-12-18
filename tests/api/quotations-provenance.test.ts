@@ -347,6 +347,78 @@ describe("quotation issuance with digital film master prices", () => {
     } });
   });
 
+  it.each(["600000", "600005"])("issues a Seven member's adjusted subtotal %s under the issuer's own approval", async (editedSubtotal) => {
+    const fixture = await saleFixture(`S7-SELF-SALE-SUBTOTAL-${editedSubtotal}`, editedSubtotal);
+    const response = await post(fixture.edited, authorSession.token);
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(201);
+    const tax = D(editedSubtotal).times("0.1").toDecimalPlaces(0).toString();
+    expect(body).toMatchObject({ record: {
+      pricePerPiece: fixture.edited.pricePerPiece,
+      subtotal: editedSubtotal, tax, grandTotal: D(editedSubtotal).plus(tax).toString(),
+      payload: { digitalSalePricing: { approvedBy: author.id, approvedAt: expect.any(String), expiresAt: expect.any(String) } },
+    } });
+  });
+
+  it("issues a Seven member's below-cost subtotal as its own approval (no master-only cost rule)", async () => {
+    const fixture = await saleFixture("S7-SELF-SALE-BELOW-COST", null);
+    const lineTotal = D(fixture.edited.payload.fillingAmountDisplay)
+      .plus(fixture.edited.payload.filmAmountDisplay)
+      .plus(fixture.edited.payload.setupAmountDisplay)
+      .plus(fixture.edited.payload.bulkAmountDisplay)
+      .plus(fixture.edited.payload.copperAmountDisplay)
+      .plus(fixture.edited.payload.customAmountDisplay);
+    const subtotal = "1000";
+    const tax = D(subtotal).times("0.1").toDecimalPlaces(0).toString();
+    const edited = {
+      ...fixture.edited,
+      pricePerPiece: D(subtotal).div(fixture.edited.quantity).toString(),
+      subtotal, tax, grandTotal: D(subtotal).plus(tax).toString(),
+      payload: {
+        ...fixture.edited.payload,
+        adjustmentDisplay: D(subtotal).minus(lineTotal).toString(),
+        pricePerPieceDisplay: D(subtotal).div(fixture.edited.quantity).toString(),
+        subtotalDisplay: subtotal, taxDisplay: tax, grandTotalDisplay: D(subtotal).plus(tax).toString(),
+      },
+    };
+    const response = await post(edited, authorSession.token);
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(201);
+    expect(body).toMatchObject({ record: {
+      payload: { digitalSalePricing: { approvedBy: author.id } },
+    } });
+  });
+
+  it("explains to a non-member issuer why the manual sale is refused and what to do", async () => {
+    const fixture = await saleFixture("S7-SELF-SALE-FORBIDDEN", "600000");
+    const outsider = await createUser({
+      email: "outside-issuer@kanei-trade.co.jp", password: "local-test-password", name: "Outside Issuer", role: "admin",
+    });
+    const outsiderSession = await createSession(outsider.id);
+    const response = await post(fixture.edited, outsiderSession.token);
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.error).toBe("digital_sale_price_approval_required");
+    expect(body.message).toContain("所属会社の担当者");
+    expect(body.message).toContain("自動計算");
+    expect(body.message).not.toContain("もう一度発行してください");
+  });
+
+  it("rejects a forged sale approval from a non-member issuer", async () => {
+    const fixture = await saleFixture("S7-SELF-SALE-FORGED", "600000");
+    const outsider = await createUser({
+      email: "forging-issuer@kanei-trade.co.jp", password: "local-test-password", name: "Forging Issuer", role: "admin",
+    });
+    const outsiderSession = await createSession(outsider.id);
+    const forged = "1750000000000.1750000900000." + "a".repeat(64);
+    const response = await post({
+      ...fixture.edited,
+      payload: { ...fixture.edited.payload, digitalSalePriceApproval: forged },
+    }, outsiderSession.token);
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: "digital_sale_price_approval_required" });
+  });
+
   it.each(["ec0eec3", "pre-ec0eec3"])("approves and reissues the unchanged archived %s tax", async (format) => {
     const fixture = await saleFixture(`S7-SALE-${format}-ORIGINAL`);
     const edited = fixture.edited;
@@ -460,21 +532,32 @@ describe("quotation issuance with digital film master prices", () => {
     const number = `${source.quotationNumber}-R`;
     const revision = { ...original, quotationNumber: number, payload: quotationRevisionPayload(original) };
     const changedLine = { ...revision.payload, filmAmountDisplay: "1" };
-    const otherMargin = { ...revision, targetMargin: "0.25", payload: { ...revision.payload, targetMargin: "0.25" } };
-    for (const [request, token] of [
-      [revision, unrelatedSession.token],
-      [{ ...revision, payload: { ...revision.payload, revisionOf: draft.quotationNumber } }, authorSession.token],
-      [{ ...revision, validUntil: expired.validUntil, payload: { ...revision.payload, revisionOf: expired.quotationNumber } }, authorSession.token],
-      [{ ...revision, validUntil: "2099-10-16" }, authorSession.token],
-      [{ ...revision, issueDate: "2099-10-16 09:00:00" }, authorSession.token],
-      [{ ...revision, payload: changedLine }, authorSession.token],
-      [otherMargin, authorSession.token],
-    ] as const) {
+    const forLoop = [revision, { ...revision, payload: { ...revision.payload, revisionOf: draft.quotationNumber } },
+      { ...revision, validUntil: expired.validUntil, payload: { ...revision.payload, revisionOf: expired.quotationNumber } },
+      { ...revision, validUntil: "2099-10-16" }, { ...revision, issueDate: "2099-10-16 09:00:00" },
+      { ...revision, payload: changedLine }] as const;
+    for (const [index, request] of forLoop.entries()) {
+      const token = index === 0 ? unrelatedSession.token : authorSession.token;
       const response = await post(request, token);
       expect(response.status).toBe(409);
       expect(await getQuotationByNumber(number)).toBeNull();
     }
     expect((await post({ ...revision, validUntil: "2099-10-14" })).status).toBe(201);
+  });
+
+  it("self-approves an owner-company margin change that revises its own issued original", async () => {
+    const fixture = await saleFixture("S7-SELF-SALE-REVISION", "600000");
+    const original = (await saveIssuedQuotation({ ...fixture.edited, validUntil: "2099-10-15" },
+      author.id, author.role, Buffer.from("%PDF-atomic"), "legacy.pdf", null)).record;
+    const revision = { ...original, quotationNumber: "S7-SELF-SALE-REVISION-R", targetMargin: "0.25",
+      payload: { ...quotationRevisionPayload(original), targetMargin: "0.25" } };
+    const response = await post(revision);
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(201);
+    expect(body).toMatchObject({ record: {
+      targetMargin: "0.25", subtotal: original.subtotal,
+      payload: { revisionOf: original.quotationNumber, digitalSalePricing: { approvedBy: author.id } },
+    } });
   });
 
   it.each(["quantity", "filmOrderLengthM"] as const)("rejects an approval calculated with a different %s from the stored calculation", async (field) => {
@@ -518,7 +601,7 @@ describe("quotation issuance with digital film master prices", () => {
     }
   });
 
-  it("rejects manual sale approval once its short issuance window expires", async () => {
+  it("replaces a stale client approval with the issuer's fresh server approval", async () => {
     const fixture = await saleFixture("S7-DIGITAL-APPROVAL-EXPIRY", null);
     const now = new Date();
     try {
@@ -527,18 +610,21 @@ describe("quotation issuance with digital film master prices", () => {
       expect(response.status).toBe(200);
       const { approval } = await response.json();
       vi.setSystemTime(new Date(now.getTime() + 15 * 60 * 1000));
-      const expired = await post({
+      const stale = await post({
         ...fixture.edited,
         payload: { ...fixture.edited.payload, digitalSalePriceApproval: approval },
       }, manager.token);
-      expect(expired.status).toBe(409);
-      await expect(expired.json()).resolves.toMatchObject({ error: "digital_sale_price_approval_required" });
+      const staleBody = await stale.json();
+      expect(stale.status, JSON.stringify(staleBody)).toBe(201);
+      expect(staleBody).toMatchObject({ record: {
+        payload: { digitalSalePricing: { approvedBy: manager.admin.id, approvedAt: new Date(now.getTime() + 15 * 60 * 1000).toISOString() } },
+      } });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("binds all manual sales lines even when their individual changes leave the totals intact", async () => {
+  it("mints a fresh approval bound to the submitted lines even when a stale approval mismatches", async () => {
     const fixture = await saleFixture("S7-DIGITAL-APPROVAL-LINES", null);
     const response = await approveSale(fixture);
     expect(response.status).toBe(200);
@@ -555,18 +641,33 @@ describe("quotation issuance with digital film master prices", () => {
         digitalSalePriceApproval: approval,
       },
     }, manager.token);
-    expect(relined.status).toBe(409);
-    await expect(relined.json()).resolves.toMatchObject({ error: "digital_sale_price_approval_required" });
+    const body = await relined.json();
+    expect(relined.status, JSON.stringify(body)).toBe(201);
+    expect(body).toMatchObject({ record: {
+      subtotal: fixture.edited.subtotal, tax: fixture.edited.tax, grandTotal: fixture.edited.grandTotal,
+      payload: {
+        fillingAmountDisplay: lowerFilling.toString(), setupAmountDisplay: "100",
+        digitalSalePricing: { approvedBy: manager.admin.id },
+      },
+    } });
   });
 
-  it.each(["bulkUnitDisplay", "bulkAmountDisplay", "setupUnitDisplay", "setupAmountDisplay", "setupQuantity",
-    "copperUnitDisplay", "copperAmountDisplay", "copperColorCount", "customUnitDisplay", "customAmountDisplay",
-    "customQuantity", "adjustmentDisplay"] as const)("checks automatic digital sale field %s", async (field) => {
+  it.each([
+    ["bulkUnitDisplay", 409], ["bulkAmountDisplay", 409], ["setupUnitDisplay", 409], ["setupAmountDisplay", 409],
+    ["setupQuantity", 201], ["copperUnitDisplay", 409], ["copperAmountDisplay", 409], ["copperColorCount", 201],
+    ["customUnitDisplay", 409], ["customAmountDisplay", 409], ["customQuantity", 201], ["adjustmentDisplay", 409],
+  ] as const)("checks automatic digital sale field %s", async (field, expectedStatus) => {
     const { automatic } = await saleFixture(`S7-DIGITAL-SALE-${field}`);
     const tampered = D(field === "adjustmentDisplay" ? 0 : automatic.payload[field]).plus(1).toString();
     const response = await post({ ...automatic, payload: { ...automatic.payload, [field]: tampered } });
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({ fields: expect.arrayContaining([field]) });
+    const body = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(expectedStatus);
+    if (expectedStatus === 409) {
+      expect(body).toMatchObject({ fields: expect.arrayContaining([field]) });
+    } else {
+      // 합산 규칙이 유지되는 0 금액 라인 수량 변경은 소속 발행자 자체 승인으로 발행된다.
+      expect(body).toMatchObject({ record: { payload: { [field]: tampered, digitalSalePricing: { approvedBy: author.id } } } });
+    }
   });
 
   it("discards submitted sale approval audit fields on automatic issuance", async () => {
@@ -665,7 +766,7 @@ describe("quotation issuance with digital film master prices", () => {
     });
   });
 
-  it("accepts an administrator-approved digital sale-price override and rejects another actor's approval", async () => {
+  it("binds each sale issuance to its own actor and rejects another actor's approval replay", async () => {
     const fixture = await saleFixture("S7-DIGITAL-SALE-OVERRIDE", null);
     const approvedAt = new Date();
     try {
@@ -680,19 +781,64 @@ describe("quotation issuance with digital film master prices", () => {
         digitalSalePricing: { approvedBy: 9999, approvedAt: "2021-01-01T00:00:00.000Z" },
       } };
       vi.setSystemTime(new Date(approvedAt.getTime() + 60_000));
-      expect((await post(approved)).status).toBe(409);
-      const issued = await post(approved, manager.token);
-      expect(issued.status).toBe(201);
-      const { record } = await issued.json();
-      expect(record.pricePerPiece).toBe(edited.pricePerPiece);
-      expect(record.grandTotal).toBe(edited.grandTotal);
-      expect(record.payload.digitalSalePriceApproval).toBeUndefined();
-      expect(record.payload.digitalSalePricing).toMatchObject({
-        approvedBy: manager.admin.id,
-        pricePerPiece: edited.pricePerPiece,
-        approvedAt: approvedAt.toISOString(),
-        expiresAt: new Date(approvedAt.getTime() + 15 * 60 * 1000).toISOString(),
+      const outsider = await createUser({
+        email: "override-outsider@kanei-trade.co.jp", password: "local-test-password", name: "Override Outsider", role: "admin",
       });
+      const outsiderSession = await createSession(outsider.id);
+      // 발행자 아닌 타인(소속 외)에게는 이 승인을 재사용할 수 없다(발행자 신원 묶임).
+      expect((await post(approved, outsiderSession.token)).status).toBe(409);
+      // 소속 발행자(작성자)는 서버가 발행 시점에 자기 이름으로 다시 서명해 발행된다.
+      const authors = await post(approved);
+      const authorsBody = await authors.json();
+      expect(authors.status, JSON.stringify(authorsBody)).toBe(201);
+      expect(authorsBody.record.payload).not.toHaveProperty("digitalSalePriceApproval");
+      expect(authorsBody).toMatchObject({ record: {
+        pricePerPiece: edited.pricePerPiece, grandTotal: edited.grandTotal,
+        payload: {
+          digitalSalePricing: {
+            approvedBy: author.id,
+            pricePerPiece: edited.pricePerPiece,
+            approvedAt: new Date(approvedAt.getTime() + 60_000).toISOString(),
+          },
+        },
+      } });
+      // 승인 권한 있는 관리자 본인의 발행은 승인 시각이 그대로 기록된다.
+      // (서명은 견적 번호까지 묶여 다른 견적 번호로의 재사용은 거부된다.)
+      const managerFixture = await saleFixture("S7-DIGITAL-SALE-OVERRIDE-MGR", null);
+      vi.setSystemTime(new Date(approvedAt.getTime() + 30_000));
+      const managerApprovalResponse = await approveSale(managerFixture);
+      expect(managerApprovalResponse.status).toBe(200);
+      const { approval: managerApproval } = await managerApprovalResponse.json();
+      vi.setSystemTime(new Date(approvedAt.getTime() + 45_000));
+      const managerApproved = { ...managerFixture.edited, payload: {
+        ...managerFixture.edited.payload, digitalSalePriceApproval: managerApproval,
+      } };
+      const issued = await post(managerApproved, manager.token);
+      const issuedBody = await issued.json();
+      expect(issued.status, JSON.stringify(issuedBody)).toBe(201);
+      expect(issuedBody.record.payload).not.toHaveProperty("digitalSalePriceApproval");
+      expect(issuedBody).toMatchObject({ record: {
+        pricePerPiece: managerFixture.edited.pricePerPiece,
+        grandTotal: managerFixture.edited.grandTotal,
+        payload: {
+          digitalSalePricing: {
+            approvedBy: manager.admin.id,
+            approvedAt: new Date(approvedAt.getTime() + 30_000).toISOString(),
+            expiresAt: new Date(approvedAt.getTime() + 30_000 + 15 * 60 * 1000).toISOString(),
+          },
+        },
+      } });
+      // 같은 발행자라도 승인된 견적 번호와 다른 번호로는 그 승인을 못 쓴다(내용 묶임).
+      const otherNumber = { ...managerApproved, quotationNumber: "S7-DIGITAL-SALE-OVERRIDE-OTHER" };
+      const replay = await post(otherNumber, manager.token);
+      const replayBody = await replay.json();
+      expect(replay.status, JSON.stringify(replayBody)).toBe(201);
+      expect(replayBody).toMatchObject({ record: {
+        payload: { digitalSalePricing: {
+          approvedBy: manager.admin.id,
+          approvedAt: new Date(approvedAt.getTime() + 45_000).toISOString(),
+        } },
+      } });
     } finally {
       vi.useRealTimers();
     }

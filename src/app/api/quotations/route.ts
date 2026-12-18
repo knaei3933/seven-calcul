@@ -22,10 +22,15 @@ import { isCalculationRequest } from "@/lib/calculation-provenance";
 import {
   digitalFilmPricesHash,
   hasDigitalFilmPriceApproval,
+  signIssuedDigitalSaleApproval,
   verifyDigitalSalePriceApproval,
 } from "@/lib/digital-film-authority";
-import { digitalSalesDisplay, issuedDigitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay } from "@/lib/digital-quotation-sale";
-import { getReusableDigitalQuotationSale, readIssuableDigitalQuotationSale } from "@/lib/digital-quotation-sale-authority";
+import { digitalSalesDisplay, issuedDigitalSalesDisplay, mismatchedDigitalSalesDisplay, parseSalesDisplay, type DigitalQuotationSale } from "@/lib/digital-quotation-sale";
+import {
+  canSelfApproveDigitalQuotationSale,
+  getReusableDigitalQuotationSale,
+  readIssuableDigitalQuotationSale,
+} from "@/lib/digital-quotation-sale-authority";
 import { getIssuedGravureQuotation } from "@/lib/gravure-quotation-revision";
 import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
@@ -294,10 +299,21 @@ function mismatchedDigitalSalesFields(
   ];
 }
 
+/** 발행 시점 자체 승인: 권한 있는 발행자 이름으로 resultHash·판매 값 묶음 서명을 즉시 검증해 기록한다. */
+function issueIssuerSaleApproval(
+  user: AuthenticatedUser,
+  resultHash: string,
+  sale: DigitalQuotationSale,
+): { approvedAt: string; expiresAt: string } | null {
+  const approval = signIssuedDigitalSaleApproval(user, resultHash, sale);
+  return approval ? verifyDigitalSalePriceApproval(approval, user, resultHash, sale) : null;
+}
+
 async function verifyDigitalIssuance(
   input: QuotationRecordInput,
   user: AuthenticatedUser,
   approvals: { film: unknown; sale: unknown },
+  existing: QuotationRecord | null,
 ): Promise<NextResponse | null> {
   if (!input.resultHash.trim() && !hasCalculationArtifacts(input)) return null;
   const submitted = input.payload.calculationRequest;
@@ -397,13 +413,20 @@ async function verifyDigitalIssuance(
       { ...input, quantity: result.quantity, filmOrderLengthM: result.film.orderLengthM, bulkUsageMl: result.bulkUsageMl },
       input.resultHash, revisionOf, user,
     );
-    const approval = sale && verifyDigitalSalePriceApproval(approvals.sale, user, input.resultHash, sale);
+    let approval = sale && verifyDigitalSalePriceApproval(approvals.sale, user, input.resultHash, sale);
     const original = approval ? null : await getReusableDigitalQuotationSale(input, revisionOf, user);
+    if (sale && !approval && !original
+      && await canSelfApproveDigitalQuotationSale(input, revisionOf, originalRecord, user, existing)) {
+      // 발행 권한이 있는 소속 사용자(또는 마스터 관리자)의 판매가 조정은 서버가 그 사용자
+      // 이름으로 승인 서명을 발급해 발행을 통과시킨다. 승인자·시각은 digitalSalePricing 로 남고,
+      // 서명은 resultHash·판매 값·발행자에 묶여 위조·타인 견적 재사용이 불가능하다.
+      approval = issueIssuerSaleApproval(user, input.resultHash, sale);
+    }
     if (!approval && !original) {
       return NextResponse.json({
         error: sale ? "digital_sale_price_approval_required" : "digital_sales_amount_mismatch",
         message: sale
-          ? "手入力した販売金額には有効な原反マスター管理者の承認署名が必要です。もう一度発行してください。"
+          ? "手入力した販売金額には、発行する見積書の所属会社の担当者または原反マスター管理者の承認が必要です。このアカウントには承認権限がないため、もう一度発行しても拒否されます。所属会社の担当者に発行を依頼するか、販売金額を自動計算に戻してください。"
           : "見積書の販売明細・端数調整と合計金額が一致しません。明細を確認するか、再計算してから発行してください。",
         fields: mismatched,
       }, { status: 409 });
@@ -771,7 +794,7 @@ export async function POST(request: Request): Promise<NextResponse> {
         return invalidCalculationProvenance();
       }
     } else {
-      const rejected = await verifyDigitalIssuance(input, user, digitalApprovals);
+      const rejected = await verifyDigitalIssuance(input, user, digitalApprovals, existing);
       if (rejected) return rejected;
     }
     input.payload.quantity = input.quantity;

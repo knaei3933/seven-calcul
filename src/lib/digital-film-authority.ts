@@ -66,7 +66,6 @@ function digitalSaleApprovalSignature(
   issuedAt: number,
   expiresAt: number,
 ): string | undefined {
-  if (!canManageDigitalFilmPrices(actor)) return undefined;
   const key = approvalSigningKey();
   if (!key) return undefined;
   return createHmac("sha256", key).update(JSON.stringify([
@@ -75,6 +74,20 @@ function digitalSaleApprovalSignature(
 }
 
 export function signDigitalSalePriceApproval(
+  actor: FilmPricingActor,
+  resultHash: string,
+  sale: DigitalQuotationSale,
+): string | undefined {
+  if (!canManageDigitalFilmPrices(actor)) return undefined;
+  return signIssuedDigitalSaleApproval(actor, resultHash, sale);
+}
+
+/**
+ * 발행 시점 자체 승인 서명(권한 게이트 없음). 권한은 발행 경로에서
+ * canSelfApproveDigitalQuotationSale 로 검사하고, 서명은 resultHash·판매 값·
+ * 발행자 신원에 묶여 클라이언트가 위조하거나 다른 견적에 재사용할 수 없다.
+ */
+export function signIssuedDigitalSaleApproval(
   actor: FilmPricingActor,
   resultHash: string,
   sale: DigitalQuotationSale,
