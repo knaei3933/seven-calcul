@@ -3,7 +3,7 @@ import { canonicalize } from "./canonical-json";
 import { CALCULATION_VERSION, CONNECTED_FILLING_SURCHARGE, CONNECTED_PRODUCTION_SPEED_FACTOR, defaultParameters, defaultProductionSpeedForSpec, GRAVURE_MASTER_CALCULATION_VERSION, sizeMaster, standardSizeMasterForSpec } from "./constants";
 import { D, Decimal, ceilTo, eq, maxD, roundTo2, roundUp1, sum } from "./decimal";
 import { normalizeDigitalFilmOrder, QuotationValidationError, type FilmOrderAdjustment, type FilmSkuOrder } from "./digital-film";
-import { calculateRequiredProductionLength, deriveCustomSizeMaster, shippingUnitForWidth } from "./size-calculations";
+import { calculateRequiredProductionLength, deriveCustomSizeMaster, sellablePouchesPerPitch, shippingUnitForWidth } from "./size-calculations";
 import { calculateGravureRollCost, defaultGravureRollParameters, type GravureRollParameters } from "./gravure-roll";
 import { buildSascheCandidates, buildSascheGravureRollResult, selectSascheCandidate } from "./sasche-gravure";
 import type { GravureYSupplierPrice, SascheCandidate } from "./sasche-gravure";
@@ -1020,7 +1020,7 @@ function calculateFilmCost(
     const considered = orderLength.times(multiplier);
     const loss = maxD(params.lossMinM, considered.times(params.lossRate));
     const effective = considered.minus(loss);
-    const actual = effective.times(1000).div(pitch).times(size.lanes).div(connectedChambers).floor();
+    const actual = effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size.lanes, connectedChambers)).floor();
     const pricing = actual.div(500).floor().times(500);
     if (pricing.lte(0)) throw validationError("no_priceable_quantity");
     const appliedBand: PriceBand = useLargeLot ? "571to740" : size.priceBand;

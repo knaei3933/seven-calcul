@@ -3,7 +3,7 @@ import type { CostParameters, DecimalValue, PouchSpec, SizeMaster, SizeKey } fro
 export type { SizeKey };
 import { D } from "./decimal";
 
-export const CALCULATION_VERSION = "2026-10.1";
+export const CALCULATION_VERSION = "2026-12.1";
 export const GRAVURE_MASTER_CALCULATION_VERSION = "2026-10.2-gravure-master";
 
 /**
@@ -81,7 +81,7 @@ export const sizeMaster: Record<SizeKey, SizeMaster> = {
   "round-60x120": base("round-60x120", "round", "ラウンド 60×120", 60, 120, 4, 556, "lte570", 6, 1),
   "round-70x120": base("round-70x120", "round", "ラウンド 70×120（3連可）", 70, 120, 4, 620, "571to740", 6, 1),
   "round-60x80-2": base("round-60x80-2", "round", "ラウンド 60×80（2連）", 60, 80, 2, 512, "lte570", 6, 1),
-  "round-70x120-3": base("round-70x120-3", "round", "ラウンド 70×120（3連）", 70, 120, 1, 464, "lte570", 6, 1),
+  "round-70x120-3": base("round-70x120-3", "round", "ラウンド 70×120（3連）", 70, 120, 3, 464, "lte570", 6, 1),
   "circle-70x70": base("circle-70x70", "circle", "丸形 70×70", 70, 70, 4, 620, "571to740", 6, 1),
   "tube-35x60": switchable("tube-35x60", "tube", "チューブ 35×60", 35, 60),
   "tube-35x80": switchable("tube-35x80", "tube", "チューブ 35×80", 35, 80),

@@ -1,7 +1,21 @@
 import Decimal from "decimal.js";
 import { defaultParameters } from "./constants";
 import { D } from "./decimal";
+import { QuotationValidationError } from "./digital-film";
 import type { CostParameters, PriceBand, SizeMaster } from "./types";
+
+/**
+ * 한 번의 피치(길이 방향 1스텝)에서 완성되는 판매 가능 파우치 수.
+ * 연결실(連)은 원단 폭 방향으로 열을 차지한다. 피치 1회당 완성 제품 수는
+ * floor(열수 ÷ 연결수)이고, 남는 열은 다음 피치로 이어받을 수 없으므로
+ * 제품 수로 계산에 넣어서는 안 된다. (4열 원단 3연 = 피치당 1개)
+ */
+export function sellablePouchesPerPitch(lanes: number, connectedChambers: number): number {
+  const chambers = Math.max(1, Math.floor(connectedChambers));
+  const perPitch = Math.floor(Math.max(0, lanes) / chambers);
+  if (perPitch < 1) throw new QuotationValidationError("film_lanes_insufficient_for_connected_chambers");
+  return perPitch;
+}
 
 export function calculateRequiredProductionLength(
   size: SizeMaster,
@@ -14,7 +28,7 @@ export function calculateRequiredProductionLength(
     .div(D(1).minus(lossRate))
     .times(pitch)
     .div(1000)
-    .times(D(connectedChambers).div(size.lanes));
+    .div(sellablePouchesPerPitch(size.lanes, connectedChambers));
 }
 
 /**

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { D, Decimal } from "@/lib/decimal";
-import { defaultParameters } from "@/lib/constants";
+import { defaultParameters, sizeMaster } from "@/lib/constants";
 import { calculateGravureRollCost, defaultGravureRollParameters } from "@/lib/gravure-roll";
-import { buildPrintCandidates, candidateSkuOrderLengthM, createPrintCandidateContext } from "@/lib/print-recommendation";
+import { buildPrintCandidates, candidateSkuOrderLengthM, createPrintCandidateContext, digitalCapacity } from "@/lib/print-recommendation";
 import { calculatePouchCost, calculateSelectedCandidateCore } from "@/lib/calculation";
 import { buildSascheCandidates } from "@/lib/sasche-gravure";
 import type { PouchSpec } from "@/lib/types";
@@ -508,5 +508,29 @@ describe("print recommendation engine", () => {
     expect(candidate!.effectiveLengthM).toBe("900");
     expect(candidate!.surplusLengthM).toBe("0");
     expect(candidate!.shortageLengthM).toBe("100");
+  });
+});
+
+describe("digital capacity for 3 chambers on a 4-lane web", () => {
+  // 오너 사례: 2150m 발주 × 60×80 3연 → 로스 215m를 제외한 유효 1935m,
+  // 86mm 피치 × 피치당 1개 = 22,500장 (기존 ×4/3 식은 30,000장을 내놓았다).
+  it("does not credit leftover lanes as extra products", () => {
+    const size = sizeMaster["round-60x80"];
+    const capacity = digitalCapacity(size, D("2150"), D("2150"), defaultParameters, 3);
+    expect(capacity.capacityQuantity.toFixed(0)).toBe("22500");
+    const twin = digitalCapacity(size, D("2150"), D("2150"), defaultParameters, 2);
+    // 2연은 4열에서 피치당 2개이므로 두 배가 된다(기존과 동일).
+    expect(twin.capacityQuantity.toFixed(0)).toBe("45000");
+  });
+
+  it("never lets a digital candidate claim more products than film pitches", () => {
+    const spec: PouchSpec = { ...baseSpec, sizeKey: "round-60x80", connectedChambers: 3, fillingLanes: 3 };
+    for (const candidate of buildPrintCandidates(context(spec, "30000"))) {
+      if (candidate.route !== "D") continue;
+      const orderLength = D(candidate.orderLengthM);
+      const loss = Decimal.max(D(defaultParameters.lossMinM), orderLength.times(defaultParameters.lossRate));
+      const pitches = orderLength.minus(loss).times(1000).div(86).floor();
+      expect(D(candidate.capacityQuantity).lte(pitches)).toBe(true);
+    }
   });
 });

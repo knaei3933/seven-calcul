@@ -1,6 +1,6 @@
 import { D, Decimal, ceilTo, sum } from "./decimal";
 import { normalizeDigitalFilmOrder } from "./digital-film";
-import { calculateRequiredProductionLength, deriveCustomSizeMaster, shippingUnitForWidth } from "./size-calculations";
+import { calculateRequiredProductionLength, deriveCustomSizeMaster, sellablePouchesPerPitch, shippingUnitForWidth } from "./size-calculations";
 import {
   buildSascheCandidates,
   DEFAULT_SELLER_MARKUP,
@@ -487,7 +487,7 @@ function allocateTotalLength(
   return allocated.map((value, index) => value.plus(minimums[index]));
 }
 
-function digitalCapacity(
+export function digitalCapacity(
   size: SizeMaster,
   requiredLength: Decimal,
   orderLength: Decimal,
@@ -502,7 +502,7 @@ function digitalCapacity(
   const effective = considered.minus(loss);
   // N connected chambers form one sellable pouch. With four filling lanes,
   // two 2-connected pouches are produced at each longitudinal pitch.
-  const rawQuantity = effective.times(1000).div(pitch).times(size.lanes).div(connectedChambers)
+  const rawQuantity = effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size.lanes, connectedChambers))
     .toDecimalPlaces(0, Decimal.ROUND_FLOOR);
   // Production planning uses a 1,000-piece floor. Exact capacity stays visible
   // so the difference between capacity and released plan is auditable.

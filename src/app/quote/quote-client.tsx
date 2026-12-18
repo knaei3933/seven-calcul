@@ -147,6 +147,10 @@ type QuoteForm = {
   pricingSnapshotJson: string;
 };
 
+type QuoteFormStringKey = {
+  [K in keyof QuoteForm]: QuoteForm[K] extends string ? K : never;
+}[keyof QuoteForm];
+
 const automaticPriceDisplay = {
   pricePerPieceDisplay: "",
   fillingUnitDisplay: "",
@@ -1186,29 +1190,6 @@ export default function PrintableQuotationPage({
   const update = <K extends keyof QuoteForm>(key: K, value: QuoteForm[K]) =>
     setForm((old) => ({ ...old, [key]: value }));
 
-  const updateTargetMargin = (value: string) => applyPatch({
-    targetMargin: value,
-    // 利益率変更後の手動表示値は古いため、自動計算へ戻す。
-    fillingUnitDisplay: "",
-    bulkUnitDisplay: "",
-    bulkAmountDisplay: "",
-    setupUnitDisplay: "",
-    setupAmountDisplay: "",
-    fillingAmountDisplay: "",
-    filmUnitDisplay: "",
-    filmPouchUnitDisplay: "",
-    filmAmountDisplay: "",
-    copperUnitDisplay: "",
-    copperAmountDisplay: "",
-    customUnitDisplay: "",
-    customAmountDisplay: "",
-    pricePerPieceDisplay: "",
-    adjustmentDisplay: "",
-    subtotalDisplay: "",
-    taxDisplay: "",
-    grandTotalDisplay: "",
-  });
-
   const saveToHistory = async (): Promise<string | false> => {
     if (unresolvedQuoteOwner) {
       setSaveError("unresolved_quote_owner");
@@ -1837,6 +1818,80 @@ export default function PrintableQuotationPage({
   const gravureIssueBlocked = gravureEditedFields.length > 0;
   const resetToAutomaticPricing = () => applyPatch(automaticPriceDisplay);
 
+  // 판매가 조정 패널: 원가는 견적 원가 필드에서 즉시 다시 계산되고,
+  // 판매가(개당) 또는 이익률 중 하나를 바꾸면 다른 쪽이 즉시 따라붙는다.
+  // 명세 라인은 재배분하지 않고 차액은 단순 조정(端数調整)으로 흡수한다.
+  const [panelPriceDraft, setPanelPriceDraft] = useState<string | null>(null);
+  const [panelMarginDraft, setPanelMarginDraft] = useState<string | null>(null);
+  const salePanel = (() => {
+    if (!totals || !shownTotals) return null;
+    const quantity = totals.quantity;
+    if (!quantity.gt(0)) return null;
+    const part = (key: keyof QuoteForm) => (typeof form[key] === "string" ? parseDecimal(form[key] as string) ?? D(0) : D(0));
+    const storedCopperCostTotal = parseDecimal(form.copperPlateCostYen);
+    const copperCostUnit = storedCopperCostTotal && storedCopperCostTotal.gt(0)
+      ? storedCopperCostTotal.div(quantity)
+      : part("copperPlateCostPerPiece");
+    const setupQuantity = part("setupQuantity");
+    const customQuantity = part("customQuantity");
+    const costPerPiece = part("fillingCostPerPiece")
+      .plus(part("bulkCostPerPiece"))
+      .plus(part("setupCost").times(setupQuantity.gt(0) ? setupQuantity : D(1)).div(quantity))
+      .plus(part("filmCostPerPiece"))
+      .plus(copperCostUnit)
+      .plus(part("customLotCost").div(customQuantity.gt(0) ? customQuantity : D(1)));
+    const costTotal = costPerPiece.times(quantity);
+    const subtotal = D(shownTotals.subtotal);
+    const salePricePerPiece = subtotal.div(quantity);
+    const profitPerPiece = salePricePerPiece.minus(costPerPiece);
+    const profitTotal = subtotal.minus(costTotal);
+    const marginPercent = salePricePerPiece.gt(0) ? profitPerPiece.div(salePricePerPiece).times(100) : D(0);
+    const plainPanelNumber = (value: Decimal, digits = 2) => value.toDecimalPlaces(digits, Decimal.ROUND_HALF_UP).toString();
+    return {
+      quantity,
+      costPerPiece,
+      costTotal,
+      subtotal,
+      salePricePerPiece,
+      profitPerPiece,
+      profitTotal,
+      marginPercent,
+      priceText: plainPanelNumber(salePricePerPiece),
+      marginText: plainPanelNumber(marginPercent),
+    };
+  })();
+
+  const commitPanelPrice = (raw: string) => {
+    if (!salePanel) return;
+    const price = parseDisplayedNumber(raw);
+    if (price === null || price.lt(0)) return;
+    const subtotal = price.times(salePanel.quantity).floor();
+    applyEditedSubtotal(subtotal, price);
+  };
+
+  const commitPanelMargin = (raw: string) => {
+    if (!salePanel) return;
+    const margin = parseDisplayedNumber(raw);
+    if (margin === null || margin.lt(0) || margin.gte(100)) return;
+    const price = salePanel.costPerPiece.div(D(1).minus(margin.div(100)))
+      .toDecimalPlaces(1, Decimal.ROUND_UP);
+    commitPanelPrice(price.toString());
+  };
+
+  const commitPanelPriceDraft = () => {
+    if (panelPriceDraft === null) return;
+    const raw = panelPriceDraft;
+    setPanelPriceDraft(null);
+    commitPanelPrice(raw);
+  };
+
+  const commitPanelMarginDraft = () => {
+    if (panelMarginDraft === null) return;
+    const raw = panelMarginDraft;
+    setPanelMarginDraft(null);
+    commitPanelMargin(raw);
+  };
+
   const recalculateCurrentPrices = async () => {
     if ((!digitalRequest && !gravureRevision) || recalculatingPrices || saving) return;
     setRecalculatingPrices(true);
@@ -1930,6 +1985,13 @@ export default function PrintableQuotationPage({
     ? Number(selectedSascheCandidate.quantityReductionRatio)
     : 0;
   const applyPatch = (patch: Partial<QuoteForm>) => setForm((old) => ({ ...old, ...patch }));
+
+  // 表示系フォーム値は「空欄 = 自動計算値」の規約。空欄でない値はユーザー入力なので、
+  // 別の項目を編集しても上書きしない（「自動値で」ボタンで戻すまで保持する）。
+  const isManuallySet = (key: keyof QuoteForm) => {
+    const value = form[key];
+    return typeof value === "string" && value.trim() !== "";
+  };
 
   const moneyDisplay = (value: string, override?: string, autoDigits = 0) => {
     // 価格スナップショット付きの見積は復元後も同じ表示桁数で印刷する。
@@ -2056,6 +2118,7 @@ export default function PrintableQuotationPage({
     customAmount: Decimal,
     bulkAmount?: Decimal,
     setupAmount?: Decimal,
+    editedKeys: QuoteFormStringKey[] = [],
   ): Decimal | null => {
     const quantity = parseDecimal(form.quantity);
     const customQuantity = parseDecimal(form.customQuantity) ?? D(1);
@@ -2063,9 +2126,11 @@ export default function PrintableQuotationPage({
     const copperColorCount = parseDecimal(form.copperColorCount) ?? D(1);
     if (!quantity || !quantity.gt(0) || !orderLength || !orderLength.gt(0)) return null;
     const fillingAmount = fillingUnit.times(quantity);
+    // デジタルの手入力金額はユーザーの値をそのまま尊重する（帯クランプは自動計算値のみ）。
+    // グラビアはサーバー検証と同じm単価帯に収める。
     const filmMeterUnit = form.printingMethod === "gravure"
       ? clampGravureFilmMeterUnit(filmAmount.div(orderLength), gravureFilmCostPerMeter)
-      : clampFilmMeterUnit(filmAmount.div(orderLength));
+      : filmAmount.div(orderLength);
     const clampedFilmAmount = roundQuotationFilmAmount(filmMeterUnit, orderLength);
     const displayFilmMeterUnit = orderLength.gt(0) ? clampedFilmAmount.div(orderLength) : filmMeterUnit;
     const filmPouchUnit = clampedFilmAmount.div(quantity);
@@ -2080,7 +2145,7 @@ export default function PrintableQuotationPage({
     const price = lineTotal.div(quantity);
     const subtotal = lineTotal;
     const tax = quotationSalesTax(subtotal, D(form.taxRatePercent).div(100));
-    applyPatch({
+    const recalculated: Partial<Record<QuoteFormStringKey, string>> = {
       pricePerPieceDisplay: price.toString(),
       fillingUnitDisplay: fillingUnit.toString(),
       fillingAmountDisplay: fillingAmount.toString(),
@@ -2099,7 +2164,15 @@ export default function PrintableQuotationPage({
       subtotalDisplay: subtotal.toString(),
       taxDisplay: tax.toString(),
       grandTotalDisplay: subtotal.plus(tax).toString(),
+    };
+    // ユーザーが直接入力した表示値は、この編集の対象項目以外は書き換えない。
+    const patch: Partial<Record<QuoteFormStringKey, string>> = {};
+    (Object.keys(recalculated) as QuoteFormStringKey[]).forEach((key) => {
+      const next = recalculated[key];
+      if (next === undefined) return;
+      if (editedKeys.includes(key) || !isManuallySet(key) || form[key] === next) patch[key] = next;
     });
+    applyPatch(patch);
     return subtotal;
   };
 
@@ -2109,7 +2182,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.fillingUnit ?? "0", undefined, 2));
       return;
     }
-    applyLineTotals(unit, D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount));
+    applyLineTotals(unit, D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount), ["fillingUnitDisplay", "fillingAmountDisplay"]);
   };
 
   const commitFillingAmount = (raw: string, node: HTMLElement) => {
@@ -2129,7 +2202,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.bulkUnit ?? "0", undefined, 2));
       return;
     }
-    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), unit.times(bulkUsage), D(shownTotals.setupAmount));
+    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), unit.times(bulkUsage), D(shownTotals.setupAmount), ["bulkUnitDisplay", "bulkAmountDisplay"]);
   };
 
   const commitBulkAmount = (raw: string, node: HTMLElement) => {
@@ -2138,7 +2211,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.bulkAmount ?? "0"));
       return;
     }
-    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), amount, D(shownTotals.setupAmount));
+    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), amount, D(shownTotals.setupAmount), ["bulkUnitDisplay", "bulkAmountDisplay"]);
   };
 
   const commitSetupUnit = (raw: string, node: HTMLElement) => {
@@ -2148,7 +2221,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.setupUnit ?? "0", undefined, 2));
       return;
     }
-    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), unit.times(quantity));
+    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), unit.times(quantity), ["setupUnitDisplay", "setupAmountDisplay"]);
   };
 
   const commitSetupAmount = (raw: string, node: HTMLElement) => {
@@ -2157,7 +2230,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.setupAmount ?? "0"));
       return;
     }
-    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), amount);
+    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), amount, ["setupUnitDisplay", "setupAmountDisplay"]);
   };
 
   const commitSetupQuantity = (raw: string, node: HTMLElement) => {
@@ -2187,7 +2260,7 @@ export default function PrintableQuotationPage({
     const clampedMeterUnit = form.printingMethod === "gravure"
       ? clampGravureFilmMeterUnit(meterUnit, gravureFilmCostPerMeter)
       : meterUnit;
-    applyLineTotals(D(shownTotals.fillingUnit), clampedMeterUnit.times(orderLength), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount));
+    applyLineTotals(D(shownTotals.fillingUnit), clampedMeterUnit.times(orderLength), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount), ["filmUnitDisplay", "filmPouchUnitDisplay", "filmAmountDisplay"]);
   };
 
   const commitFilmPouchUnit = (raw: string, node: HTMLElement) => {
@@ -2197,7 +2270,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.filmPouchUnit ?? "0", undefined, 2));
       return;
     }
-    applyLineTotals(D(shownTotals.fillingUnit), pouchUnit.times(quantity), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount));
+    applyLineTotals(D(shownTotals.fillingUnit), pouchUnit.times(quantity), D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount), ["filmUnitDisplay", "filmPouchUnitDisplay", "filmAmountDisplay"]);
   };
 
   const commitFilmAmount = (raw: string, node: HTMLElement) => {
@@ -2206,7 +2279,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, moneyDisplay(shownTotals?.filmAmount ?? "0"));
       return;
     }
-    applyLineTotals(D(shownTotals.fillingUnit), amount, D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount));
+    applyLineTotals(D(shownTotals.fillingUnit), amount, D(shownTotals.copperAmount), D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount), ["filmUnitDisplay", "filmPouchUnitDisplay", "filmAmountDisplay"]);
   };
 
   const commitCopperUnit = (raw: string, node: HTMLElement) => {
@@ -2217,7 +2290,7 @@ export default function PrintableQuotationPage({
       return;
     }
     const copperAmount = unit.times(quantity);
-    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), copperAmount, D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount));
+    applyLineTotals(D(shownTotals.fillingUnit), D(shownTotals.filmAmount), copperAmount, D(shownTotals.customAmount), D(shownTotals.bulkAmount), D(shownTotals.setupAmount), ["copperUnitDisplay", "copperAmountDisplay"]);
   };
 
   const commitCopperAmount = (raw: string, node: HTMLElement) => {
@@ -2284,38 +2357,26 @@ export default function PrintableQuotationPage({
     });
   };
 
-  const applyEditedSubtotal = (subtotal: Decimal) => {
+  const applyEditedSubtotal = (subtotal: Decimal, salePricePerPiece?: Decimal) => {
     if (!shownTotals || !totals?.quantity.gt(0)) return;
-    const { quantity } = totals;
     setSaveError("");
-    const copperAmount = D(shownTotals.copperAmount);
-    const customAmount = D(shownTotals.customAmount);
-    const bulkAmount = D(shownTotals.bulkAmount);
-    const setupAmount = D(shownTotals.setupAmount);
-    const fixedTotal = copperAmount.plus(customAmount).plus(bulkAmount).plus(setupAmount);
-    const variableTarget = Decimal.max(subtotal.minus(fixedTotal), D(0));
-    const oldVariableTotal = D(shownTotals.fillingAmount).plus(shownTotals.filmAmount);
-    const fillingShare = oldVariableTotal.gt(0) ? D(shownTotals.fillingAmount).div(oldVariableTotal) : D(1);
-    const filmShare = oldVariableTotal.gt(0) ? D(shownTotals.filmAmount).div(oldVariableTotal) : D(0);
-    const fillingAmount = variableTarget.times(fillingShare);
-    const filmAmount = variableTarget.times(filmShare);
-    const lineTotal = applyLineTotals(
-      fillingAmount.div(quantity),
-      filmAmount,
-      copperAmount,
-      customAmount,
-      bulkAmount,
-      setupAmount,
-    );
-    if (!lineTotal) return;
+    // 明細（充填・フィルム・銅版など）はユーザーの入力値を優先し、
+    // 小計との差額は端数調整ラインで吸収する。明細を勝手に再配分しない。
+    const lineTotal = quotationLineTotal({
+      fillingAmount: D(shownTotals.fillingAmount), bulkAmount: D(shownTotals.bulkAmount),
+      setupAmount: D(shownTotals.setupAmount), filmAmount: D(shownTotals.filmAmount),
+      copperAmount: D(shownTotals.copperAmount), customAmount: D(shownTotals.customAmount),
+    });
     const adjustment = subtotal.minus(lineTotal);
     const adjustedTax = quotationSalesTax(subtotal, D(form.taxRatePercent).div(100));
-    applyPatch({
+    const patch: Partial<Record<QuoteFormStringKey, string>> = {
       adjustmentDisplay: adjustment.eq(0) ? "-" : adjustment.toString(),
       subtotalDisplay: subtotal.toString(),
       taxDisplay: adjustedTax.toString(),
       grandTotalDisplay: subtotal.plus(adjustedTax).toString(),
-    });
+    };
+    if (salePricePerPiece) patch.pricePerPieceDisplay = salePricePerPiece.toString();
+    applyPatch(patch);
   };
 
   const commitSheetSubtotal = (raw: string, node: HTMLElement) => {
@@ -2383,25 +2444,18 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, formatNumber(form.quantity, 0));
       return;
     }
+    // 수량 변경: 사용자가 직접 친 단가(개당 표시)와 합계 표시는 유지하고,
+    // 수량에 비례하는 금액 표시만 자동 계산값으로 되돌린다.
     applyPatch({
       quantity: quantity.toString(),
-      fillingUnitDisplay: "",
-      bulkUnitDisplay: "",
       bulkAmountDisplay: "",
-      setupUnitDisplay: "",
       setupAmountDisplay: "",
       fillingAmountDisplay: "",
-      filmUnitDisplay: "",
       filmPouchUnitDisplay: "",
       filmAmountDisplay: "",
-      copperUnitDisplay: "",
       copperAmountDisplay: "",
-      customUnitDisplay: "",
       customAmountDisplay: "",
       adjustmentDisplay: "",
-      subtotalDisplay: "",
-      taxDisplay: "",
-      grandTotalDisplay: "",
     });
   };
 
@@ -2502,6 +2556,23 @@ export default function PrintableQuotationPage({
               <p className="header-alert" role="alert" data-testid="shortage-quote-warning">数量調整プランが選択されています。元の発注数が必要な場合は「元の数量へ戻る」を実行してください。</p>
             ) : null}
             {saveError ? <p className="error" role="alert" data-testid="save-error">{saveError}</p> : null}
+            {salePanel ? (
+              <section className="sale-adjust-panel" data-testid="sale-adjust-panel" aria-label="원가·판매가 조정">
+                <dl className="sale-adjust-grid">
+                  <div><dt>원가 개당</dt><dd data-testid="panel-cost-per-piece">{moneyDisplay(salePanel.costPerPiece.toString(), undefined, 2)}</dd></div>
+                  <div><dt>원가 총</dt><dd data-testid="panel-cost-total">{moneyDisplay(salePanel.costTotal.toString())}</dd></div>
+                  <div><dt>판매가 총 (세전)</dt><dd data-testid="panel-sale-total">{moneyDisplay(salePanel.subtotal.toString())}</dd></div>
+                  <div><dt>이익 개당</dt><dd data-testid="panel-profit-per-piece">{moneyDisplay(salePanel.profitPerPiece.toString(), undefined, 2)}</dd></div>
+                  <div><dt>이익 총</dt><dd data-testid="panel-profit-total">{moneyDisplay(salePanel.profitTotal.toString())}</dd></div>
+                  <div><dt>이익률</dt><dd data-testid="panel-margin-display">{salePanel.marginPercent.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString()}%</dd></div>
+                </dl>
+                <div className="sale-adjust-inputs">
+                  <label>판매가 개당 <input data-testid="panel-price-input" aria-label="판매가 개당" inputMode="decimal" value={panelPriceDraft ?? salePanel.priceText} onChange={(event) => setPanelPriceDraft(event.target.value)} onBlur={commitPanelPriceDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                  <label>이익률 (%) <input data-testid="panel-margin-input" aria-label="이익률" inputMode="decimal" value={panelMarginDraft ?? salePanel.marginText} onChange={(event) => setPanelMarginDraft(event.target.value)} onBlur={commitPanelMarginDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                  <button className="button secondary small" type="button" data-testid="panel-reset-auto" onClick={resetToAutomaticPricing}>자동값으로</button>
+                </div>
+              </section>
+            ) : null}
             {issueSuccessMessage ? (
               <p className="issue-success" role="status" data-testid="issue-success">{issueSuccessMessage} <button className="button secondary small" type="button" onClick={() => router.push("/history")}>履歴を見る</button></p>
             ) : null}

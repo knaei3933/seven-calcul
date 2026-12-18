@@ -1044,3 +1044,33 @@ function sameSpec() {
     skuColorCounts: ["4", "4"],
   };
 }
+
+
+describe("3-connected pouch film capacity on a 4-lane web", () => {
+  // 오너 사례(2026-12-18): 60×80 3연. 피치 86mm, 4열 원단에서 피치당 완성 제품은 1개.
+  // 22,500개 필요 길이 = 22500 × 86 ÷ 1000 ÷ (1-0.10) = 2150m.
+  // 발주 2150m의 제작 가능 수 = (2150-215)m ÷ 86mm × 1 = 22,500장.
+  // (기존 코드는 ×4/3 배율로 30,000장을 내놓았다.)
+  it("caps capacity at one sellable pouch per pitch for 3 chambers on 4 lanes", () => {
+    const result = calculatePouchCost({
+      spec: { ...baseSpec, sizeKey: "round-60x80", connectedChambers: 3, fillingLanes: 3 },
+      quantity: "22500",
+      printingMethod: "digital",
+    });
+    expect(result.film.requiredLengthM).toBe("2150");
+    // 발주는 100m 단위 올림: 2150m → 2200m. 유효 1980m ÷ 86mm = 23,023장.
+    expect(result.film.orderLengthM).toBe("2200");
+    expect(result.film.actualQuantity).toBe("23023");
+    expect(result.film.pricingQuantity).toBe("23000");
+  });
+
+  it("charges one pitch per pouch on the dedicated 3連 master", () => {
+    const result = calculatePouchCost({
+      spec: { ...baseSpec, sizeKey: "round-70x120", connectedChambers: 3, fillingLanes: 3 },
+      quantity: "20000",
+      printingMethod: "digital",
+    });
+    expect(Number(result.film.requiredLengthM)).toBeCloseTo(2800, 6);
+    expect(result.film.orderLengthM).toBe("2800");
+  });
+});
