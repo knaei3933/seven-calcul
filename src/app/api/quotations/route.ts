@@ -30,8 +30,8 @@ import { resolveCurrentFilmUnitPrices } from "@/lib/film-price-store";
 import { D, parseDecimal } from "@/lib/decimal";
 import { calculateAutomaticQuotation, GRAVURE_SALES_LINE_FIELDS } from "@/lib/quotation-pricing";
 import { activeMaterialWidthMm, type PurchaseOrderSnapshot } from "@/lib/purchase-order";
-import { defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION, isLegacyFilmFormulaVersion } from "@/lib/constants";
-import { withFilmFormula } from "@/lib/size-calculations";
+import { CALCULATION_VERSION, defaultParameters, GRAVURE_MASTER_CALCULATION_VERSION } from "@/lib/constants";
+import { withFilmFormula, type FilmFormulaOptions } from "@/lib/size-calculations";
 import { defaultGravureRollParameters, GRAVURE_ROLL_COPPER_PLATE_MINIMUM_YEN } from "@/lib/gravure-roll";
 import { candidateSkuOrderLengthM } from "@/lib/print-recommendation";
 import { quotationOwnerDomainOf, type QuotationRecord, type QuotationRecordInput } from "@/lib/quotation-shared";
@@ -226,7 +226,11 @@ function hasValidPurchaseOrder(
   });
 }
 
-function verifySimulatorCalculation(input: QuotationRecordInput, request: unknown) {
+function verifySimulatorCalculation(
+  input: QuotationRecordInput,
+  request: unknown,
+  formula: FilmFormulaOptions | undefined = undefined,
+) {
   const basis = input.payload;
   const snapshot = readCalculationChecklistSnapshot(basis.calculationChecklistSnapshot);
   const purchaseOrder = basis.purchaseOrder as PurchaseOrderSnapshot | undefined;
@@ -237,21 +241,17 @@ function verifySimulatorCalculation(input: QuotationRecordInput, request: unknow
     || typeof basis.printingMethod !== "string"
     || typeof basis.quantity !== "string"
     || typeof basis.filmOrderLengthM !== "string"
-    || typeof basis.calculationFilmTotal !== "string") {
-    if (process.env.DEBUG_LEGACY_VERIFY === "1") console.error("[legacy-verify] early-null", JSON.stringify({
-      resultHash: input.resultHash.slice(0, 8), basisHash: typeof basis.resultHash === "string" ? basis.resultHash.slice(0, 8) : null,
-      isCalculationRequest: isCalculationRequest(request), hasSnapshot: Boolean(snapshot),
-    }));
-    return null;
-  }
+    || typeof basis.calculationFilmTotal !== "string") return null;
 
   try {
-    // 식 변경(2026-12.1) 이전 버전으로 저장된 견적은 저장 당시 식으로 재계산해 검증한다.
-    // 새 식으로 다시 계산하는 것은 사용자가 「再計算」을 눌렀을 때만 한다.
-    const legacyFilmFormula = isLegacyFilmFormulaVersion(input.calculationVersion)
-      ? { legacy: true }
-      : undefined;
-    const result = withFilmFormula(legacyFilmFormula, () => calculatePouchCost(request));
+    // 식(현행/구버전) 선택은 클라이언트가 보낸 문자열로 하지 않는다(N-H2).
+    // 먼저 현행 식으로 검증하고, 재발행(revisionOf)이며 서버 DB 에 저장된 원본 기록이
+    // 존재할 때 해시가 맞지 않으면 저장 원본의 버전(구 식)으로 다시 검증한다.
+    // 새 견적(원본 없음)은 언제나 현행 식 — 옛 식 사칭은 400 이 된다.
+    let result = calculatePouchCost(request);
+    if (input.resultHash !== result.audit.resultJsonSha256 && formula) {
+      result = withFilmFormula(formula, () => calculatePouchCost(request));
+    }
     if (!purchaseOrder && D(result.customCharge).gt(0)) return null;
     const matches = input.resultHash === result.audit.resultJsonSha256
       && hasValidChecklist(snapshot, result, request)
@@ -306,6 +306,11 @@ async function verifyDigitalIssuance(
   }
   let pricesHash = digitalFilmPricesHash(submitted.parameters?.filmUnitPrices);
   const revisionOf = typeof input.payload.revisionOf === "string" ? input.payload.revisionOf.trim() : "";
+  // 구버전 식 재검증 허용 여부는 서버 DB 에 저장된 원본 기록이 있을 때만 닫힌다(N-H2).
+  const originalRecord = revisionOf ? await getQuotationByNumber(revisionOf) : null;
+  const filmFormula: FilmFormulaOptions | undefined = originalRecord
+    ? { legacy: true, calculationVersion: originalRecord.calculationVersion }
+    : undefined;
   if (!pricesHash && (!revisionOf || submitted.parameters?.filmUnitPrices != null)) {
     return invalidCalculationProvenance(submitted.parameters?.filmUnitPrices == null ? recalculateMessage : undefined);
   }
@@ -321,7 +326,7 @@ async function verifyDigitalIssuance(
   } else if (pricesHash && hasDigitalFilmPriceApproval(approvals.film, user, input.resultHash, pricesHash, masterHash)) {
     pricing = { source: "manual", masterHash, approvedBy: user.id };
   } else {
-    const original = revisionOf ? await getQuotationByNumber(revisionOf) : null;
+    const original = originalRecord;
     const storedRequest = original?.payload.calculationRequest;
     const validUntil = original?.validUntil.slice(0, 10) ?? "";
     const storedPrices = isCalculationRequest(storedRequest) ? storedRequest.parameters?.filmUnitPrices : undefined;
@@ -344,7 +349,7 @@ async function verifyDigitalIssuance(
     pricing = { source: "issued_quote", quotationNumber: original.quotationNumber, validUntil };
   }
 
-  const verified = verifySimulatorCalculation(input, request);
+  const verified = verifySimulatorCalculation(input, request, filmFormula);
   if (verified?.result.printingMethod !== "digital") return invalidCalculationProvenance();
   const { result, checklist } = verified;
   if (!decimalEquals(checklist.bulkUsageMl, result.bulkUsageMl)) return invalidCalculationProvenance();

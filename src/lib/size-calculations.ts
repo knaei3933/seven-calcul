@@ -7,6 +7,8 @@ import type { CostParameters, PriceBand, SizeMaster } from "./types";
 export interface FilmFormulaOptions {
   /** 저장된 calculationVersion(구버전) provenance 검증용: 구 식(연결수÷열수 분수 배율)으로 계산한다. */
   legacy?: boolean;
+  /** 구버전 결과 audit 에 싣을 저장 버전 문자열(해시 재현용). */
+  calculationVersion?: string;
 }
 
 /**
@@ -32,16 +34,31 @@ export function sellablePouchesPerPitch(
 
 // 구버전 provenance 검증은 동기 계산 안에서만 일어난다(단일 스레드 가정).
 let legacyFilmFormula = false;
+let filmFormulaAuditVersion: string | undefined;
 
-/** 저장된 calculationVersion(구버전)의 식으로 동기 계산을 실행한다. */
+/** 저장된 calculationVersion(구버전)의 식으로 동기 계산을 실행한다.
+ * calculationVersion 을 지정하면 결과 audit 에도 그 버전을 싣는다(구버전 해시 재현). */
 export function withFilmFormula<T>(options: FilmFormulaOptions | undefined, run: () => T): T {
-  const previous = legacyFilmFormula;
+  const previousLegacy = legacyFilmFormula;
+  const previousVersion = filmFormulaAuditVersion;
   legacyFilmFormula = options?.legacy === true;
+  filmFormulaAuditVersion = options?.calculationVersion;
   try {
     return run();
   } finally {
-    legacyFilmFormula = previous;
+    legacyFilmFormula = previousLegacy;
+    filmFormulaAuditVersion = previousVersion;
   }
+}
+
+/** 구버전 검증 중이면 결과 audit 에 싣을 저장 버전 문자열. */
+export function currentFilmFormulaAuditVersion(): string | undefined {
+  return legacyFilmFormula ? filmFormulaAuditVersion : undefined;
+}
+
+/** 구버전(4048dbb) 엔진 의미론(후보 변형 포함) 재현 중인지. */
+export function legacyFilmFormulaActive(): boolean {
+  return legacyFilmFormula;
 }
 
 export function calculateRequiredProductionLength(
@@ -51,15 +68,28 @@ export function calculateRequiredProductionLength(
   connectedChambers = 1,
 ): Decimal {
   const pitch = D(size.lengthMm).plus(size.pitchAddMm);
-  // 구버전(≤2026-10.1) 식을 그대로 재현한다(분수 배율, 0 가드 없음).
-  const factor = legacyFilmFormula
-    ? D(connectedChambers).div(size.lanes)
-    : D(1).div(sellablePouchesPerPitch(size, connectedChambers));
-  return D(quantity)
+  const base = D(quantity)
     .div(D(1).minus(lossRate))
     .times(pitch)
-    .div(1000)
-    .times(factor);
+    .div(1000);
+  if (legacyFilmFormula) {
+    // 4048dbb 식은 분수 배율 D(연결수)÷D(열수)를 곱한다 — Decimal 연산 순서·형태까지
+    // 그대로 재현해야 최하위 자릿수(해시)가 일치한다.
+    return base.times(D(connectedChambers).div(size.lanes));
+  }
+  return base.div(sellablePouchesPerPitch(size, connectedChambers));
+}
+
+/**
+ * 제작 가능 장수·필요 길이 양쪽에서 쓰는 「피치당 제품 수」 배율.
+ * 구버전 검증 시에는 4048dbb 식(연결수÷열수, 분수 배율)을 그대로 되돌린다.
+ */
+export function sellablePouchFactor(
+  size: Pick<SizeMaster, "lanes" | "perPitchFromLanes">,
+  connectedChambers: number,
+): Decimal {
+  if (legacyFilmFormula) return D(size.lanes).div(connectedChambers);
+  return D(sellablePouchesPerPitch(size, connectedChambers));
 }
 
 /**

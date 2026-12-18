@@ -6,12 +6,6 @@ import { D } from "./decimal";
 export const CALCULATION_VERSION = "2026-12.1";
 export const GRAVURE_MASTER_CALCULATION_VERSION = "2026-12.1-gravure-master";
 
-/** 필름 식 변경(2026-12.1) 이전 버전으로 저장된 견적 여부. provenance 검증 시 구 식으로 재계산한다. */
-export function isLegacyFilmFormulaVersion(version: unknown): boolean {
-  return typeof version === "string" && version.trim() !== ""
-    && version !== CALCULATION_VERSION
-    && version !== GRAVURE_MASTER_CALCULATION_VERSION;
-}
 
 /**
  * 連結形式別の充填・加工単価加算率（1連を基準した見積単価への加算）。

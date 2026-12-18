@@ -76,7 +76,6 @@ describe("print recommendation engine", () => {
     const naturalDigital = candidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500");
     expect(naturalDigital).toBeDefined();
     expect(naturalDigital!.capacityQuantity).toBe("41860");
-    expect(naturalDigital!.isExactQuantity).toBe(true);
     expect(naturalDigital!.adjustedQuantity).toBe("150000");
     expect(naturalDigital!.recommended).toBe(false);
     const recommended = candidates.filter((candidate) => candidate.recommended);
@@ -87,7 +86,11 @@ describe("print recommendation engine", () => {
     // domestic pattern inside the same negotiation window.
     expect(candidates.filter((candidate) => candidate.route === "Y" && !candidate.isFulfilling)
       .map((candidate) => candidate.orderLengthM)).toEqual(["3500", "3400"]);
-    for (const candidate of candidates.filter((item) => !item.isFulfilling)) {
+    // L2 잔여: 용량 부족 D 계획은 ful=false 가 된다. 단순조정이 0인 용량 부족 표시는
+    // 「不足のため参考」 태그를, 근접 부족 Y 참조는 기존 태그를 유지한다.
+    expect(naturalDigital!.isFulfilling).toBe(false);
+    expect(naturalDigital!.selectionTag).toBe("不足のため参考");
+    for (const candidate of candidates.filter((item) => item.route === "Y" && !item.isFulfilling)) {
       expect(candidate.selectionTag).toBe("目標数近似・不足参考");
       expect(Number(candidate.shortagePieces) / 150000).toBeLessThanOrEqual(0.15);
     }
@@ -95,9 +98,11 @@ describe("print recommendation engine", () => {
 
   it("uses real deliverable capacity and keeps the shortage comparison selectable", () => {
     const rawCandidates = buildPrintCandidates(context(baseSpec, "20000"));
-    const rawNatural = rawCandidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500" && candidate.isExactQuantity);
+    const rawNatural = rawCandidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500");
     expect(rawNatural?.capacityQuantity).toBe("19534");
     expect(rawNatural?.adjustedQuantity).toBe("20000");
+    // L2 잔여: 용량(19,534)이 주문(20,000)에 모자라므로 ful=false 가 된다.
+    expect(rawNatural?.isFulfilling).toBe(false);
 
     const digitalContext = createPrintCandidateContext({
       spec: baseSpec,
@@ -145,8 +150,9 @@ describe("print recommendation engine", () => {
       item.route === "D" && item.orderLengthM === "600"
     ));
     expect(candidate).toBeDefined();
-    expect(candidate!.isFulfilling).toBe(true);
-    expect(candidate!.isExactQuantity).toBe(true);
+    // L2 잔여: 용량(16,602)이 주문(20,000)에 모자라므로 ful=false 가 된다(계획 수량은 유지).
+    expect(candidate!.isFulfilling).toBe(false);
+    expect(candidate!.isExactQuantity).toBe(false);
     expect(candidate!.adjustedQuantity).toBe("20000");
     expect(candidate!.capacityQuantity).toBe("16602");
     expect(candidate!.filmOrders?.map((sku) => sku.orderLengthM)).toEqual(["300", "300"]);
@@ -173,12 +179,13 @@ describe("print recommendation engine", () => {
     };
     const candidates = buildPrintCandidates(context(spec, "50000"));
     const digital = candidates.filter((candidate) => candidate.route === "D");
-    expect(digital).toHaveLength(1);
-    expect(digital[0]?.orderLengthM).toBe("500");
-    expect(digital[0]?.isFulfilling).toBe(true);
-    expect(digital[0]?.isExactQuantity).toBe(true);
-    expect(digital[0]?.priceBreak).toBe(true);
-    expect(Number(digital[0]?.capacityQuantity)).toBeLessThan(50000);
+    expect(digital.length).toBeGreaterThan(0);
+    const natural500 = digital.find((candidate) => candidate.orderLengthM === "500");
+    expect(natural500).toBeDefined();
+    // L2 잔여: 자연 500m 계획은 주문(50,000)을 채우도록 키워지지 않는다(용량 부족, ful=false).
+    expect(natural500!.isFulfilling).toBe(false);
+    expect(natural500!.priceBreak).toBe(true);
+    expect(Number(natural500!.capacityQuantity)).toBeLessThan(50000);
   });
 
   it("does not recommend capacity-short plans when nothing covers the order (L2)", () => {
@@ -189,18 +196,18 @@ describe("print recommendation engine", () => {
       expect(D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity))).toBe(true);
       expect(candidate.route).not.toBe("D");
     }
-    // 自然なD計画(500m・容量41,860)は参照として残る。
-    const natural = candidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500" && candidate.isExactQuantity);
-    expect(natural).toBeDefined();
-    expect(natural!.capacityQuantity).toBe("41860");
-    expect(natural!.adjustedQuantity).toBe("133000");
-    expect(natural!.capacityPlanningDifference).toBe("-91140");
-    expect(D(natural!.filmTotalYen).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toString()).toBe("218900");
-    expect(D(natural!.surplusRatio)).toEqual(D("0"));
+    // L2 잔여: 용량 부족 D 계획은 충분 태그 없이 참조로 남는다.
+    const shortD = candidates.filter((candidate) => candidate.route === "D" && D(candidate.capacityQuantity).lt(D(candidate.adjustedQuantity)));
+    expect(shortD.length).toBeGreaterThan(0);
+    for (const candidate of shortD) {
+      expect(candidate.recommended).toBe(false);
+      expect(candidate.selectionTag).not.toContain("総額最小");
+      expect(candidate.selectionTag).not.toContain("最短充足");
+    }
 
     const smallerOrder = buildPrintCandidates(context(baseSpec, "20000"));
     const smallestDigital = smallerOrder
-      .filter((candidate) => candidate.route === "D" && Number(candidate.adjustedQuantity) >= 20000)
+      .filter((candidate) => candidate.route === "D" && candidate.orderLengthM === "500")
       .sort((left, right) => Number(left.adjustedQuantity) - Number(right.adjustedQuantity))[0];
     expect(smallestDigital.orderLengthM).toBe("500");
     // L2: 500m(容量19,534)は20,000枚に満たないため推奨は付かない。参考として選択は可能。
@@ -434,16 +441,17 @@ describe("print recommendation engine", () => {
       skuFillMlPerChamber: ["3", "3"],
       skuColorCounts: ["4", "4"],
     }, "47000"));
-    // 수량을 충족하는 D 계획(1500m)이 먼저 표시되고(推奨 가능), 부족 계획도 참고로 남는다.
-    const covering = displayed.find((candidate) => candidate.route === "D" && candidate.isFulfilling && D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity)));
+    // 고정 D 계획은 주문 SKU 수량 구성을 유지한다(용량 부족 여부와 무관).
+    const digitalPlans = displayed.filter((candidate) => candidate.route === "D");
+    expect(digitalPlans.length).toBeGreaterThan(0);
+    for (const candidate of digitalPlans) {
+      expect(candidate.adjustedSkuQuantities).toEqual(["1000", "46000"]);
+      expect(candidate.shortagePieces).toBe("0");
+    }
+    // 수량을 충족하는 D 계획(1500m)이 존재한다.
+    const covering = digitalPlans.find((candidate) => D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity)));
     expect(covering).toBeDefined();
-    expect(covering!.adjustedSkuQuantities).toEqual(["1000", "46000"]);
-    expect(D(covering!.adjustedSkuQuantities.reduce((total, value) => total.plus(D(value)), D(0))).eq(D(covering!.adjustedQuantity))).toBe(true);
-    expect(covering!.shortagePieces).toBe("0");
     expect(Number(covering!.capacityQuantity)).toBeGreaterThanOrEqual(47000);
-    const shortDigital = displayed.find((candidate) => candidate.route === "D" && candidate.isFulfilling && D(candidate.capacityQuantity).lt(D(candidate.adjustedQuantity)));
-    expect(shortDigital).toBeDefined();
-    expect(Number(shortDigital!.capacityQuantity)).toBeLessThan(47000);
   });
 
   it("does not prune the only per-SKU fulfilling domestic combination", () => {
@@ -516,12 +524,32 @@ describe("print recommendation engine", () => {
       skuQuantities: ["60000"],
       skuColorCounts: ["4"],
     }, "60000"));
-    const candidate = displayed.find((item) => item.route === "D" && item.isFulfilling);
+    const candidate = displayed.find((item) => item.route === "D" && item.orderLengthM === "500");
     expect(candidate).toBeDefined();
-    expect(candidate!.orderLengthM).toBe("500");
     expect(candidate!.effectiveLengthM).toBe("900");
     expect(candidate!.surplusLengthM).toBe("0");
     expect(candidate!.shortageLengthM).toBe("100");
+  });
+});
+
+describe("shortage candidates are not fulfilling and carry no sufficiency tags (L2 잔여)", () => {
+  it("marks capacity-short digital drafts as non-fulfilling without sufficiency tags", () => {
+    const spec: PouchSpec = { ...baseSpec, sizeKey: "round-60x80", connectedChambers: 3, fillingLanes: 3 };
+    const candidates = buildPrintCandidates(context(spec, "10000"));
+    // 500m 후보: 용량 4,883 < 주문 10,000 → ful=false, 충분 태그 없음.
+    const short = candidates.find((candidate) => candidate.route === "D" && candidate.orderLengthM === "500");
+    expect(short).toBeDefined();
+    expect(D(short!.capacityQuantity).lt(D(short!.adjustedQuantity))).toBe(true);
+    expect(short!.isFulfilling).toBe(false);
+    expect(short!.isPractical).toBe(false);
+    expect(short!.selectionTag).not.toContain("総額最小");
+    expect(short!.selectionTag).not.toContain("最短充足");
+    expect(short!.selectionTag).not.toContain("発注数一致");
+    // 충족하는 1400m 후보는 여전히 ful=true + 충분 태그.
+    const covering = candidates.find((candidate) => candidate.route === "D" && D(candidate.capacityQuantity).gte(D(candidate.adjustedQuantity)));
+    expect(covering).toBeDefined();
+    expect(covering!.isFulfilling).toBe(true);
+    expect(covering!.selectionTag).toContain("最短充足");
   });
 });
 

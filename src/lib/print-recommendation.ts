@@ -1,6 +1,6 @@
 import { D, Decimal, ceilTo, sum } from "./decimal";
 import { normalizeDigitalFilmOrder } from "./digital-film";
-import { calculateRequiredProductionLength, deriveCustomSizeMaster, sellablePouchesPerPitch, shippingUnitForWidth } from "./size-calculations";
+import { calculateRequiredProductionLength, deriveCustomSizeMaster, legacyFilmFormulaActive, sellablePouchesPerPitch, shippingUnitForWidth } from "./size-calculations";
 import {
   buildSascheCandidates,
   DEFAULT_SELLER_MARKUP,
@@ -234,7 +234,10 @@ function finishCandidate(
     : D(0);
   const surplusPieces = Decimal.max(D(0), adjustedQuantity.minus(original));
   const shortagePieces = Decimal.max(D(0), original.minus(adjustedQuantity));
-  const isFulfilling = shortagePieces.lte(0) && perSkuShortage.lte(0);
+  // L2 잔여: 제작 가능 장수가 주문 수량에 모자라는 원단 길이 후보는 「충족」이 아니다.
+  // 단, 구버전 provenance 검증(legacy) 중에는 4048dbb 엔진 의미론을 그대로 재현한다.
+  const capacityShort = capacityQuantity.lt(adjustedQuantity) && !legacyFilmFormulaActive();
+  const isFulfilling = shortagePieces.lte(0) && perSkuShortage.lte(0) && !capacityShort;
   const surplusRatio = original.gt(0) ? surplusPieces.div(original).times(100) : D(0);
   const isPractical = isFulfilling && surplusRatio.lte(D(PRACTICAL_SURPLUS_PERCENT));
   const isExactQuantity = isFulfilling && adjustedQuantity.eq(original);
@@ -302,7 +305,7 @@ function createExactQuantityCandidate(
   originalSkuQuantities: Decimal[],
 ): PrintCandidate | null {
   const requested = D(originalQuantity);
-  if (!candidate.isFulfilling || D(candidate.adjustedQuantity).eq(requested)) return null;
+  if ((!legacyFilmFormulaActive() && !candidate.isFulfilling) || D(candidate.adjustedQuantity).eq(requested)) return null;
 
   const sourceQuantities = candidate.adjustedSkuQuantities.map((value) => D(value));
   if (
@@ -313,7 +316,7 @@ function createExactQuantityCandidate(
   const capacityQuantity = D(candidate.capacityQuantity);
   // 요청 수량을 제작할 수 없는 발주 길이의 「発注数一致」 변형은 참고용으로만 남긴다(L2):
   // 충족하지 못하면 fulfilling/practical 이 아니므로 推奨 으로 표시되지 않는다.
-  const coversRequested = capacityQuantity.gte(requested);
+  const coversRequested = capacityQuantity.gte(requested) || legacyFilmFormulaActive();
   const shortagePieces = Decimal.max(requested.minus(capacityQuantity), D(0));
   const surplusPieces = Decimal.max(capacityQuantity.minus(requested), D(0));
   return {
@@ -507,7 +510,9 @@ export function digitalCapacity(
   const effective = considered.minus(loss);
   // N connected chambers form one sellable pouch. With four filling lanes,
   // two 2-connected pouches are produced at each longitudinal pitch.
-  const rawQuantity = effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size, connectedChambers))
+  const rawQuantity = legacyFilmFormulaActive()
+      ? effective.times(1000).div(pitch).times(size.lanes).div(connectedChambers)
+      : effective.times(1000).div(pitch).times(sellablePouchesPerPitch(size, connectedChambers))
     .toDecimalPlaces(0, Decimal.ROUND_FLOOR);
   // Production planning uses a 1,000-piece floor. Exact capacity stays visible
   // so the difference between capacity and released plan is auditable.

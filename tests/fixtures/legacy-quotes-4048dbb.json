@@ -1,0 +1,5282 @@
+{
+  "calculationVersion": "2026-10.1",
+  "authorEmail": "author@727.co.jp",
+  "authorToken": "EhzB6WPBdSFrr8m_R72bwSwvRXwkpx0nUQMqALVWXqM",
+  "cases": [
+    {
+      "id": "t90-c1",
+      "label": "tube-50x90 1連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-T90-C1",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "50×90mm / 1連",
+        "quantity": "50000",
+        "fillingCostPerPiece": "3.3",
+        "filmCostPerPiece": "8.3",
+        "filmMeterPrice": "252",
+        "filmOrderLengthM": "1400",
+        "calculationFilmTotal": "413400",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "16.48",
+        "subtotal": "824000",
+        "tax": "82400",
+        "grandTotal": "906400",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "7ae46403ce16ab8afb74726497d90299f0a5b9542fdf47fb05d446abb5252142",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "50000",
+          "filmOrderLengthM": "1400",
+          "calculationFilmTotal": "413400",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "tube-50x90",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 1,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "50000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "50000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "1333.333333333333333333333333333333333334",
+            "orderLengthM": "1400",
+            "effectiveLengthM": "1260",
+            "lossM": "140",
+            "lossRate": "0.10",
+            "webWidthMm": 476,
+            "webWidthsMm": [
+              476
+            ],
+            "filmCostYen": "413400",
+            "lanes": 4,
+            "pitchMm": "96",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "colorCount": "4",
+                "requiredLengthM": "1333.333333333333333333333333333333333334",
+                "orderLengthM": "1400",
+                "webWidthMm": 476,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "1400",
+            "gravureLossM": "140"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "7ae46403ce16ab8afb74726497d90299f0a5b9542fdf47fb05d446abb5252142",
+            "resultHash": "7ae46403ce16ab8afb74726497d90299f0a5b9542fdf47fb05d446abb5252142",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "50000",
+            "connectedChambers": 1,
+            "chamberCount": "50000",
+            "widthMm": "476",
+            "lengthMm": "90",
+            "pouchWidthMm": "50",
+            "pouchLengthMm": "90",
+            "pitchMm": "96",
+            "pitchAddMm": "6",
+            "materialWidthMm": "476",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "3",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "173000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 4,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "173000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "173000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "50000",
+                    "usageMl": "173000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "50000",
+                "usageMl": "173000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "6000",
+            "lanesPerCycle": 4,
+            "productionRunQuantity": "55555.55555555555555555555555555555555556",
+            "productionHours": "9.25925925925925925925925925925925925926",
+            "inspectionHours": "37.03703703703703703703703703703703703704",
+            "singleConnectedFillingCostPerPiece": "3.2",
+            "connectedFillingSurchargeRate": "0",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "135890.1",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "11.5",
+            "costTotal": "572670.8",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "16.5",
+                "totalSales": "825000",
+                "profit": "250000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "1333.333333333333333333333333333333333334",
+              "orderLengthM": "1400",
+              "lossM": "140",
+              "effectiveLengthM": "1260",
+              "actualQuantity": "52500",
+              "pricingQuantity": "52500",
+              "unitPrice": "252",
+              "filmBaseCost": "352800",
+              "domesticShipping": "6000",
+              "overseasShipping": "48000",
+              "customs": "6600",
+              "filmTotal": "413400",
+              "filmCostPerPiece": "8.3",
+              "shippingTrips": "3",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "50000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "1333.333333333333333333333333333333333334",
+                  "orderLengthM": "1400",
+                  "filmCost": "352800",
+                  "unitPriceYen": "252",
+                  "multiplier": 1,
+                  "consideredLengthM": "1400",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 476
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "1333.333333333333333333333333333333333334",
+                "orderLengthM": "1400",
+                "unitPriceYen": "252",
+                "multiplier": 1,
+                "webWidthMm": 476,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "1400",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "7ae46403ce16ab8afb74726497d90299f0a5b9542fdf47fb05d446abb5252142",
+          "fillingUnitDisplay": "5",
+          "fillingAmountDisplay": "250000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "410",
+          "filmPouchUnitDisplay": "11.48",
+          "filmAmountDisplay": "574000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "16.48",
+          "subtotalDisplay": "824000",
+          "taxDisplay": "82400",
+          "grandTotalDisplay": "906400",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "1400",
+        "quantity": "50000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "t90-c2",
+      "label": "tube-50x90 2連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-T90-C2",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "50×90mm / 2連",
+        "quantity": "50000",
+        "fillingCostPerPiece": "6",
+        "filmCostPerPiece": "14.5",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "2700",
+        "calculationFilmTotal": "724800",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "31.72",
+        "subtotal": "1586000",
+        "tax": "158600",
+        "grandTotal": "1744600",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "cdbe5b5357d56990f5e951e8d26f295371830765f2e6f410155f134ed5ab88c2",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "50000",
+          "filmOrderLengthM": "2700",
+          "calculationFilmTotal": "724800",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "tube-50x90",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 2,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "50000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "50000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "2666.666666666666666666666666666666666667",
+            "orderLengthM": "2700",
+            "effectiveLengthM": "2430",
+            "lossM": "270",
+            "lossRate": "0.10",
+            "webWidthMm": 476,
+            "webWidthsMm": [
+              476
+            ],
+            "filmCostYen": "724800",
+            "lanes": 4,
+            "pitchMm": "96",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "colorCount": "4",
+                "requiredLengthM": "2666.666666666666666666666666666666666667",
+                "orderLengthM": "2700",
+                "webWidthMm": 476,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "2700",
+            "gravureLossM": "270"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "cdbe5b5357d56990f5e951e8d26f295371830765f2e6f410155f134ed5ab88c2",
+            "resultHash": "cdbe5b5357d56990f5e951e8d26f295371830765f2e6f410155f134ed5ab88c2",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "50000",
+            "connectedChambers": 2,
+            "chamberCount": "100000",
+            "widthMm": "476",
+            "lengthMm": "90",
+            "pouchWidthMm": "50",
+            "pouchLengthMm": "90",
+            "pitchMm": "96",
+            "pitchAddMm": "6",
+            "materialWidthMm": "476",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "6",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "338000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 4,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "338000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "338000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "50000",
+                    "usageMl": "338000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "50000",
+                "usageMl": "338000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "3000",
+            "lanesPerCycle": 2,
+            "productionRunQuantity": "55555.55555555555555555555555555555555556",
+            "productionHours": "18.51851851851851851851851851851851851852",
+            "inspectionHours": "74.07407407407407407407407407407407407407",
+            "singleConnectedFillingCostPerPiece": "3.2",
+            "connectedFillingSurchargeRate": "0.2",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "271780.2",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "20.4",
+            "costTotal": "1019960.9",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "29.2",
+                "totalSales": "1460000",
+                "profit": "440000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "2666.666666666666666666666666666666666667",
+              "orderLengthM": "2700",
+              "lossM": "270",
+              "effectiveLengthM": "2430",
+              "actualQuantity": "50625",
+              "pricingQuantity": "50500",
+              "unitPrice": "226",
+              "filmBaseCost": "610200",
+              "domesticShipping": "12000",
+              "overseasShipping": "96000",
+              "customs": "6600",
+              "filmTotal": "724800",
+              "filmCostPerPiece": "14.5",
+              "shippingTrips": "6",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "50000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "2666.666666666666666666666666666666666667",
+                  "orderLengthM": "2700",
+                  "filmCost": "610200",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "2700",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 476
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "2666.666666666666666666666666666666666667",
+                "orderLengthM": "2700",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 476,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "2700",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "cdbe5b5357d56990f5e951e8d26f295371830765f2e6f410155f134ed5ab88c2",
+          "fillingUnitDisplay": "11.2",
+          "fillingAmountDisplay": "560000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "20.52",
+          "filmAmountDisplay": "1026000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "31.72",
+          "subtotalDisplay": "1586000",
+          "taxDisplay": "158600",
+          "grandTotalDisplay": "1744600",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "2700",
+        "quantity": "50000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "t90-c3",
+      "label": "tube-50x90 3連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-T90-C3",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "50×90mm / 3連",
+        "quantity": "50000",
+        "fillingCostPerPiece": "9.6",
+        "filmCostPerPiece": "21.1",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "4000",
+        "calculationFilmTotal": "1054600",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "54.9",
+        "subtotal": "2745000",
+        "tax": "274500",
+        "grandTotal": "3019500",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "673edb7cca671224d3b065022814731784f0ac04c6103eaaac1f7fe17f89cfb4",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "50000",
+          "filmOrderLengthM": "4000",
+          "calculationFilmTotal": "1054600",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "tube-50x90",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 3,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "50000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "50000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "4000.000000000000000000000000000000000001",
+            "orderLengthM": "4000",
+            "effectiveLengthM": "3600",
+            "lossM": "400",
+            "lossRate": "0.10",
+            "webWidthMm": 476,
+            "webWidthsMm": [
+              476
+            ],
+            "filmCostYen": "1054600",
+            "lanes": 4,
+            "pitchMm": "96",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "colorCount": "4",
+                "requiredLengthM": "4000.000000000000000000000000000000000001",
+                "orderLengthM": "4000",
+                "webWidthMm": 476,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "4000",
+            "gravureLossM": "400"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "673edb7cca671224d3b065022814731784f0ac04c6103eaaac1f7fe17f89cfb4",
+            "resultHash": "673edb7cca671224d3b065022814731784f0ac04c6103eaaac1f7fe17f89cfb4",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "50000",
+            "connectedChambers": 3,
+            "chamberCount": "150000",
+            "widthMm": "476",
+            "lengthMm": "90",
+            "pouchWidthMm": "50",
+            "pouchLengthMm": "90",
+            "pitchMm": "96",
+            "pitchAddMm": "6",
+            "materialWidthMm": "476",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "9",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 3,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "503000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 4,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "503000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "503000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "50000",
+                    "usageMl": "503000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "50000",
+                "usageMl": "503000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "1500",
+            "lanesPerCycle": 1,
+            "productionRunQuantity": "55555.55555555555555555555555555555555556",
+            "productionHours": "37.03703703703703703703703703703703703704",
+            "inspectionHours": "111.1111111111111111111111111111111111111",
+            "singleConnectedFillingCostPerPiece": "3.2",
+            "connectedFillingSurchargeRate": "0.8",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "450967.7",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "30.6",
+            "costTotal": "1528948.4",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "43.8",
+                "totalSales": "2190000",
+                "profit": "660000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "4000.000000000000000000000000000000000001",
+              "orderLengthM": "4000",
+              "lossM": "400",
+              "effectiveLengthM": "3600",
+              "actualQuantity": "50000",
+              "pricingQuantity": "50000",
+              "unitPrice": "226",
+              "filmBaseCost": "904000",
+              "domesticShipping": "16000",
+              "overseasShipping": "128000",
+              "customs": "6600",
+              "filmTotal": "1054600",
+              "filmCostPerPiece": "21.1",
+              "shippingTrips": "8",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "50000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "4000.000000000000000000000000000000000001",
+                  "orderLengthM": "4000",
+                  "filmCost": "904000",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "4000",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 476
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "4000.000000000000000000000000000000000001",
+                "orderLengthM": "4000",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 476,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "4000",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "673edb7cca671224d3b065022814731784f0ac04c6103eaaac1f7fe17f89cfb4",
+          "fillingUnitDisplay": "24.5",
+          "fillingAmountDisplay": "1225000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "30.4",
+          "filmAmountDisplay": "1520000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "54.9",
+          "subtotalDisplay": "2745000",
+          "taxDisplay": "274500",
+          "grandTotalDisplay": "3019500",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "4000",
+        "quantity": "50000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "t90-c4",
+      "label": "tube-50x90 4連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-T90-C4",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "50×90mm / 4連",
+        "quantity": "50000",
+        "fillingCostPerPiece": "11.4",
+        "filmCostPerPiece": "28.5",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "5400",
+        "calculationFilmTotal": "1425000",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "73.64",
+        "subtotal": "3682000",
+        "tax": "368200",
+        "grandTotal": "4050200",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "d4c585d4c5e03f796462120885ce45f8da08cd27e314a3e430bbd014efb9b5e4",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "50000",
+          "filmOrderLengthM": "5400",
+          "calculationFilmTotal": "1425000",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "tube-50x90",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 4,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "50000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "50000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "5333.333333333333333333333333333333333334",
+            "orderLengthM": "5400",
+            "effectiveLengthM": "4860",
+            "lossM": "540",
+            "lossRate": "0.10",
+            "webWidthMm": 476,
+            "webWidthsMm": [
+              476
+            ],
+            "filmCostYen": "1425000",
+            "lanes": 4,
+            "pitchMm": "96",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "colorCount": "4",
+                "requiredLengthM": "5333.333333333333333333333333333333333334",
+                "orderLengthM": "5400",
+                "webWidthMm": 476,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "5400",
+            "gravureLossM": "540"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "d4c585d4c5e03f796462120885ce45f8da08cd27e314a3e430bbd014efb9b5e4",
+            "resultHash": "d4c585d4c5e03f796462120885ce45f8da08cd27e314a3e430bbd014efb9b5e4",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "50000",
+            "connectedChambers": 4,
+            "chamberCount": "200000",
+            "widthMm": "476",
+            "lengthMm": "90",
+            "pouchWidthMm": "50",
+            "pouchLengthMm": "90",
+            "pitchMm": "96",
+            "pitchAddMm": "6",
+            "materialWidthMm": "476",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "12",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 3,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 4,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "668000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 4,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "668000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "668000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "50000",
+                    "usageMl": "668000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "50000",
+                "usageMl": "668000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "1500",
+            "lanesPerCycle": 1,
+            "productionRunQuantity": "55555.55555555555555555555555555555555556",
+            "productionHours": "37.03703703703703703703703703703703703704",
+            "inspectionHours": "148.1481481481481481481481481481481481481",
+            "singleConnectedFillingCostPerPiece": "3.2",
+            "connectedFillingSurchargeRate": "0.8",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "543560.3",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "39.9",
+            "costTotal": "1991941",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "57",
+                "totalSales": "2850000",
+                "profit": "855000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "5333.333333333333333333333333333333333334",
+              "orderLengthM": "5400",
+              "lossM": "540",
+              "effectiveLengthM": "4860",
+              "actualQuantity": "50625",
+              "pricingQuantity": "50500",
+              "unitPrice": "226",
+              "filmBaseCost": "1220400",
+              "domesticShipping": "22000",
+              "overseasShipping": "176000",
+              "customs": "6600",
+              "filmTotal": "1425000",
+              "filmCostPerPiece": "28.5",
+              "shippingTrips": "11",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "50000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "5333.333333333333333333333333333333333334",
+                  "orderLengthM": "5400",
+                  "filmCost": "1220400",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "5400",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 476
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "50000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "5333.333333333333333333333333333333333334",
+                "orderLengthM": "5400",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 476,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "5400",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "d4c585d4c5e03f796462120885ce45f8da08cd27e314a3e430bbd014efb9b5e4",
+          "fillingUnitDisplay": "32.6",
+          "fillingAmountDisplay": "1630000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "41.04",
+          "filmAmountDisplay": "2052000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "73.64",
+          "subtotalDisplay": "3682000",
+          "taxDisplay": "368200",
+          "grandTotalDisplay": "4050200",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "5400",
+        "quantity": "50000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "r80-c2",
+      "label": "round-60x80 2連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-R80-C2",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "60×80mm / 2連",
+        "quantity": "20000",
+        "fillingCostPerPiece": "6.7",
+        "filmCostPerPiece": "26.6",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "2000",
+        "calculationFilmTotal": "530600",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "51.4",
+        "subtotal": "1028000",
+        "tax": "102800",
+        "grandTotal": "1130800",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "20000",
+          "filmOrderLengthM": "2000",
+          "calculationFilmTotal": "530600",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "round-60x80",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 2,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "20000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "20000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "1911.111111111111111111111111111111111111",
+            "orderLengthM": "2000",
+            "effectiveLengthM": "1800",
+            "lossM": "200",
+            "lossRate": "0.10",
+            "webWidthMm": 512,
+            "webWidthsMm": [
+              512
+            ],
+            "filmCostYen": "530600",
+            "lanes": 2,
+            "pitchMm": "86",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "colorCount": "4",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "2000",
+                "webWidthMm": 512,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "2000",
+            "gravureLossM": "200"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+            "resultHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "20000",
+            "connectedChambers": 2,
+            "chamberCount": "40000",
+            "widthMm": "512",
+            "lengthMm": "80",
+            "pouchWidthMm": "60",
+            "pouchLengthMm": "80",
+            "pitchMm": "86",
+            "pitchAddMm": "6",
+            "materialWidthMm": "512",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "6",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "140000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 2,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "140000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "140000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "20000",
+                    "usageMl": "140000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "20000",
+                "usageMl": "140000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "3000",
+            "lanesPerCycle": 2,
+            "productionRunQuantity": "22222.22222222222222222222222222222222222",
+            "productionHours": "7.407407407407407407407407407407407407407",
+            "inspectionHours": "29.62962962962962962962962962962962962963",
+            "singleConnectedFillingCostPerPiece": "3.9",
+            "connectedFillingSurchargeRate": "0.2",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "108712.1",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "33.2",
+            "costTotal": "662692.8",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "47.5",
+                "totalSales": "950000",
+                "profit": "286000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "1911.111111111111111111111111111111111111",
+              "orderLengthM": "2000",
+              "lossM": "200",
+              "effectiveLengthM": "1800",
+              "actualQuantity": "20930",
+              "pricingQuantity": "20500",
+              "unitPrice": "226",
+              "filmBaseCost": "452000",
+              "domesticShipping": "8000",
+              "overseasShipping": "64000",
+              "customs": "6600",
+              "filmTotal": "530600",
+              "filmCostPerPiece": "26.6",
+              "shippingTrips": "4",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "20000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "1911.111111111111111111111111111111111111",
+                  "orderLengthM": "2000",
+                  "filmCost": "452000",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "2000",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 512
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "2000",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 512,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "2000",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+          "fillingUnitDisplay": "13.4",
+          "fillingAmountDisplay": "268000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "38",
+          "filmAmountDisplay": "760000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "51.4",
+          "subtotalDisplay": "1028000",
+          "taxDisplay": "102800",
+          "grandTotalDisplay": "1130800",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "2000",
+        "quantity": "20000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "r80-c3",
+      "label": "round-60x80 3連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-R80-C3",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "60×80mm / 3連",
+        "quantity": "20000",
+        "fillingCostPerPiece": "10.3",
+        "filmCostPerPiece": "20.9",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "1500",
+        "calculationFilmTotal": "417600",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "60",
+        "subtotal": "1200000",
+        "tax": "120000",
+        "grandTotal": "1320000",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "f717794dbeb98e72c3c40a2ff2f8eb8e9a16e1638bf36fc24eee3105f13f1b23",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "20000",
+          "filmOrderLengthM": "1500",
+          "calculationFilmTotal": "417600",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "round-60x80",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 3,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "20000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "20000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "1433.333333333333333333333333333333333333",
+            "orderLengthM": "1500",
+            "effectiveLengthM": "1350",
+            "lossM": "150",
+            "lossRate": "0.10",
+            "webWidthMm": 556,
+            "webWidthsMm": [
+              556
+            ],
+            "filmCostYen": "417600",
+            "lanes": 4,
+            "pitchMm": "86",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "colorCount": "4",
+                "requiredLengthM": "1433.333333333333333333333333333333333333",
+                "orderLengthM": "1500",
+                "webWidthMm": 556,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "1500",
+            "gravureLossM": "150"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "f717794dbeb98e72c3c40a2ff2f8eb8e9a16e1638bf36fc24eee3105f13f1b23",
+            "resultHash": "f717794dbeb98e72c3c40a2ff2f8eb8e9a16e1638bf36fc24eee3105f13f1b23",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "20000",
+            "connectedChambers": 3,
+            "chamberCount": "60000",
+            "widthMm": "556",
+            "lengthMm": "80",
+            "pouchWidthMm": "60",
+            "pouchLengthMm": "80",
+            "pitchMm": "86",
+            "pitchAddMm": "6",
+            "materialWidthMm": "556",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "9",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 3,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "206000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 4,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "206000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "206000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "20000",
+                    "usageMl": "206000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "20000",
+                "usageMl": "206000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "1500",
+            "lanesPerCycle": 1,
+            "productionRunQuantity": "22222.22222222222222222222222222222222222",
+            "productionHours": "14.81481481481481481481481481481481481481",
+            "inspectionHours": "44.44444444444444444444444444444444444444",
+            "singleConnectedFillingCostPerPiece": "3.9",
+            "connectedFillingSurchargeRate": "0.8",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "180387.1",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "31.1",
+            "costTotal": "621367.8",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "44.5",
+                "totalSales": "890000",
+                "profit": "268000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "1433.333333333333333333333333333333333333",
+              "orderLengthM": "1500",
+              "lossM": "150",
+              "effectiveLengthM": "1350",
+              "actualQuantity": "20930",
+              "pricingQuantity": "20500",
+              "unitPrice": "226",
+              "filmBaseCost": "339000",
+              "domesticShipping": "8000",
+              "overseasShipping": "64000",
+              "customs": "6600",
+              "filmTotal": "417600",
+              "filmCostPerPiece": "20.9",
+              "shippingTrips": "4",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "20000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "1433.333333333333333333333333333333333333",
+                  "orderLengthM": "1500",
+                  "filmCost": "339000",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "1500",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 556
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "1433.333333333333333333333333333333333333",
+                "orderLengthM": "1500",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 556,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "1500",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "f717794dbeb98e72c3c40a2ff2f8eb8e9a16e1638bf36fc24eee3105f13f1b23",
+          "fillingUnitDisplay": "31.5",
+          "fillingAmountDisplay": "630000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "28.5",
+          "filmAmountDisplay": "570000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "60",
+          "subtotalDisplay": "1200000",
+          "taxDisplay": "120000",
+          "grandTotalDisplay": "1320000",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "1500",
+        "quantity": "20000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "r80c2-2",
+      "label": "round-60x80-2 2連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-R80C2-2",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "60×80mm / 2連",
+        "quantity": "20000",
+        "fillingCostPerPiece": "6.7",
+        "filmCostPerPiece": "26.6",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "2000",
+        "calculationFilmTotal": "530600",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "51.4",
+        "subtotal": "1028000",
+        "tax": "102800",
+        "grandTotal": "1130800",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "20000",
+          "filmOrderLengthM": "2000",
+          "calculationFilmTotal": "530600",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "round-60x80-2",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 2,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "20000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "20000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "1911.111111111111111111111111111111111111",
+            "orderLengthM": "2000",
+            "effectiveLengthM": "1800",
+            "lossM": "200",
+            "lossRate": "0.10",
+            "webWidthMm": 512,
+            "webWidthsMm": [
+              512
+            ],
+            "filmCostYen": "530600",
+            "lanes": 2,
+            "pitchMm": "86",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "colorCount": "4",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "2000",
+                "webWidthMm": 512,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "2000",
+            "gravureLossM": "200"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+            "resultHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "20000",
+            "connectedChambers": 2,
+            "chamberCount": "40000",
+            "widthMm": "512",
+            "lengthMm": "80",
+            "pouchWidthMm": "60",
+            "pouchLengthMm": "80",
+            "pitchMm": "86",
+            "pitchAddMm": "6",
+            "materialWidthMm": "512",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "6",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "140000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 2,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "140000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "140000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "20000",
+                    "usageMl": "140000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "20000",
+                "usageMl": "140000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "3000",
+            "lanesPerCycle": 2,
+            "productionRunQuantity": "22222.22222222222222222222222222222222222",
+            "productionHours": "7.407407407407407407407407407407407407407",
+            "inspectionHours": "29.62962962962962962962962962962962962963",
+            "singleConnectedFillingCostPerPiece": "3.9",
+            "connectedFillingSurchargeRate": "0.2",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "108712.1",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "33.2",
+            "costTotal": "662692.8",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "47.5",
+                "totalSales": "950000",
+                "profit": "286000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "1911.111111111111111111111111111111111111",
+              "orderLengthM": "2000",
+              "lossM": "200",
+              "effectiveLengthM": "1800",
+              "actualQuantity": "20930",
+              "pricingQuantity": "20500",
+              "unitPrice": "226",
+              "filmBaseCost": "452000",
+              "domesticShipping": "8000",
+              "overseasShipping": "64000",
+              "customs": "6600",
+              "filmTotal": "530600",
+              "filmCostPerPiece": "26.6",
+              "shippingTrips": "4",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "20000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "1911.111111111111111111111111111111111111",
+                  "orderLengthM": "2000",
+                  "filmCost": "452000",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "2000",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 512
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "2000",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 512,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "2000",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "85adb178bf6b8572d4c3ca0533393504a1d5849b7bc7d3916ec258bb49dd8e45",
+          "fillingUnitDisplay": "13.4",
+          "fillingAmountDisplay": "268000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "38",
+          "filmAmountDisplay": "760000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "51.4",
+          "subtotalDisplay": "1028000",
+          "taxDisplay": "102800",
+          "grandTotalDisplay": "1130800",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "2000",
+        "quantity": "20000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "r120-c3",
+      "label": "round-70x120 3連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-R120-C3",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "70×120mm / 3連",
+        "quantity": "20000",
+        "fillingCostPerPiece": "10.3",
+        "filmCostPerPiece": "110.6",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "8400",
+        "calculationFilmTotal": "2211000",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "188.1",
+        "subtotal": "3762000",
+        "tax": "376200",
+        "grandTotal": "4138200",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "20000",
+          "filmOrderLengthM": "8400",
+          "calculationFilmTotal": "2211000",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "round-70x120",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 3,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "20000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "20000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "8400",
+            "orderLengthM": "8400",
+            "effectiveLengthM": "7560",
+            "lossM": "840",
+            "lossRate": "0.10",
+            "webWidthMm": 464,
+            "webWidthsMm": [
+              464
+            ],
+            "filmCostYen": "2211000",
+            "lanes": 1,
+            "pitchMm": "126",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "colorCount": "4",
+                "requiredLengthM": "8400",
+                "orderLengthM": "8400",
+                "webWidthMm": 464,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "8400",
+            "gravureLossM": "840"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+            "resultHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "20000",
+            "connectedChambers": 3,
+            "chamberCount": "60000",
+            "widthMm": "464",
+            "lengthMm": "120",
+            "pouchWidthMm": "70",
+            "pouchLengthMm": "120",
+            "pitchMm": "126",
+            "pitchAddMm": "6",
+            "materialWidthMm": "464",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "9",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 3,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "206000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 1,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "206000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "206000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "20000",
+                    "usageMl": "206000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "20000",
+                "usageMl": "206000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "1500",
+            "lanesPerCycle": 1,
+            "productionRunQuantity": "22222.22222222222222222222222222222222222",
+            "productionHours": "14.81481481481481481481481481481481481481",
+            "inspectionHours": "44.44444444444444444444444444444444444444",
+            "singleConnectedFillingCostPerPiece": "3.9",
+            "connectedFillingSurchargeRate": "0.8",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "180387.1",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "120.8",
+            "costTotal": "2414767.8",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "172.6",
+                "totalSales": "3452000",
+                "profit": "1036000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "8400",
+              "orderLengthM": "8400",
+              "lossM": "840",
+              "effectiveLengthM": "7560",
+              "actualQuantity": "20000",
+              "pricingQuantity": "20000",
+              "unitPrice": "226",
+              "filmBaseCost": "1898400",
+              "domesticShipping": "34000",
+              "overseasShipping": "272000",
+              "customs": "6600",
+              "filmTotal": "2211000",
+              "filmCostPerPiece": "110.6",
+              "shippingTrips": "17",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "20000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "8400",
+                  "orderLengthM": "8400",
+                  "filmCost": "1898400",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "8400",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 464
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "8400",
+                "orderLengthM": "8400",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 464,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "8400",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+          "fillingUnitDisplay": "28.5",
+          "fillingAmountDisplay": "570000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "159.6",
+          "filmAmountDisplay": "3192000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "188.1",
+          "subtotalDisplay": "3762000",
+          "taxDisplay": "376200",
+          "grandTotalDisplay": "4138200",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "8400",
+        "quantity": "20000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "r120c3-3",
+      "label": "round-70x120-3 3連",
+      "body": {
+        "quotationNumber": "S7-LEGACY-R120C3-3",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 파우치",
+        "sizeSummary": "70×120mm / 3連",
+        "quantity": "20000",
+        "fillingCostPerPiece": "10.3",
+        "filmCostPerPiece": "110.6",
+        "filmMeterPrice": "226",
+        "filmOrderLengthM": "8400",
+        "calculationFilmTotal": "2211000",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "188.1",
+        "subtotal": "3762000",
+        "tax": "376200",
+        "grandTotal": "4138200",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-engine-fixture",
+        "calculationVersion": "2026-10.1",
+        "resultHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "digital",
+          "quantity": "20000",
+          "filmOrderLengthM": "8400",
+          "calculationFilmTotal": "2211000",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "round-70x120-3",
+              "fillMlPerChamber": "3",
+              "connectedChambers": 3,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 4,
+              "bulkUnitPrice": "0",
+              "skuCount": 1,
+              "skuNames": [
+                "Legacy"
+              ]
+            },
+            "quantity": "20000",
+            "printingMethod": "digital",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "targetMargins": [
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "digital",
+            "pouchQuantity": "20000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "8400",
+            "orderLengthM": "8400",
+            "effectiveLengthM": "7560",
+            "lossM": "840",
+            "lossRate": "0.10",
+            "webWidthMm": 464,
+            "webWidthsMm": [
+              464
+            ],
+            "filmCostYen": "2211000",
+            "lanes": 1,
+            "pitchMm": "126",
+            "prodMultiplier": 1,
+            "colorCount": 4,
+            "skuColorCounts": [
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "colorCount": "4",
+                "requiredLengthM": "8400",
+                "orderLengthM": "8400",
+                "webWidthMm": 464,
+                "multiplier": 1
+              }
+            ],
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "productionPatternLengthM": "8400",
+            "gravureLossM": "840"
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.1",
+            "sourceHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+            "resultHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+            "printingMethod": "digital",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "20000",
+            "connectedChambers": 3,
+            "chamberCount": "60000",
+            "widthMm": "464",
+            "lengthMm": "120",
+            "pouchWidthMm": "70",
+            "pouchLengthMm": "120",
+            "pitchMm": "126",
+            "pitchAddMm": "6",
+            "materialWidthMm": "464",
+            "fillMlPerChamber": "3",
+            "totalFillMlPerPouch": "9",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 2,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              },
+              {
+                "position": 3,
+                "liquidName": "バルク",
+                "fillMl": "3",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "206000",
+                "testFillMl": "6000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 1,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "206000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "206000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "Legacy",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "20000",
+                    "usageMl": "206000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "6000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "Legacy",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "20000",
+                "usageMl": "206000",
+                "initialChargeMl": "2000",
+                "testFillMl": "6000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "6000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "1500",
+            "lanesPerCycle": 1,
+            "productionRunQuantity": "22222.22222222222222222222222222222222222",
+            "productionHours": "14.81481481481481481481481481481481481481",
+            "inspectionHours": "44.44444444444444444444444444444444444444",
+            "singleConnectedFillingCostPerPiece": "3.9",
+            "connectedFillingSurchargeRate": "0.8",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "180387.1",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "120.8",
+            "costTotal": "2414767.8",
+            "sellingPrices": [
+              {
+                "margin": "0.3",
+                "pricePerPiece": "172.6",
+                "totalSales": "3452000",
+                "profit": "1036000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "8400",
+              "orderLengthM": "8400",
+              "lossM": "840",
+              "effectiveLengthM": "7560",
+              "actualQuantity": "20000",
+              "pricingQuantity": "20000",
+              "unitPrice": "226",
+              "filmBaseCost": "1898400",
+              "domesticShipping": "34000",
+              "overseasShipping": "272000",
+              "customs": "6600",
+              "filmTotal": "2211000",
+              "filmCostPerPiece": "110.6",
+              "shippingTrips": "17",
+              "orderAdjustment": "none",
+              "skuCosts": [
+                {
+                  "skuCode": "SKU-1",
+                  "name": "Legacy",
+                  "quantity": "20000",
+                  "fillMlPerChamber": "3",
+                  "colorCount": "4",
+                  "requiredLengthM": "8400",
+                  "orderLengthM": "8400",
+                  "filmCost": "1898400",
+                  "unitPriceYen": "226",
+                  "multiplier": 1,
+                  "consideredLengthM": "8400",
+                  "appliedBand": "lte570",
+                  "webWidthMm": 464
+                }
+              ]
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Legacy",
+                "quantity": "20000",
+                "fillMlPerChamber": "3",
+                "colorCount": "4",
+                "requiredLengthM": "8400",
+                "orderLengthM": "8400",
+                "unitPriceYen": "226",
+                "multiplier": 1,
+                "webWidthMm": 464,
+                "appliedBand": "lte570"
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "0",
+            "productionPatternLengthM": "8400",
+            "sellerProfitCost": "0",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                },
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": []
+          },
+          "resultHash": "570212cac28bef6ba015e64a7e15f04d4bad7456c2601d2078c6d839e05ad696",
+          "fillingUnitDisplay": "28.5",
+          "fillingAmountDisplay": "570000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "0",
+          "copperColorCount": "0",
+          "copperAmountDisplay": "0",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "380",
+          "filmPouchUnitDisplay": "159.6",
+          "filmAmountDisplay": "3192000",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "188.1",
+          "subtotalDisplay": "3762000",
+          "taxDisplay": "376200",
+          "grandTotalDisplay": "4138200",
+          "calculationVersion": "2026-10.1"
+        }
+      },
+      "expected": {
+        "filmOrderLengthM": "8400",
+        "quantity": "20000",
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.1"
+      }
+    },
+    {
+      "id": "gravure",
+      "label": "gravure",
+      "body": {
+        "quotationNumber": "S7-LEGACY-GRAVURE",
+        "status": "draft",
+        "issueDate": "2026-11-15",
+        "validUntil": "2027-01-15",
+        "customerName": "레거시 주식회사",
+        "customerContact": "담당자",
+        "productName": "레거시 그라비아",
+        "sizeSummary": "35×80mm / 1連",
+        "quantity": "80000",
+        "fillingCostPerPiece": "3.1",
+        "filmCostPerPiece": "7.4",
+        "filmMeterPrice": "97.71583333333333333333333333333333333333",
+        "filmOrderLengthM": "6000",
+        "calculationFilmTotal": "586295",
+        "targetMargin": "0.3",
+        "taxRatePercent": "10",
+        "pricePerPiece": "17.41",
+        "subtotal": "1392800",
+        "tax": "139280",
+        "grandTotal": "1532080",
+        "deliveryDate": "別途相談",
+        "paymentTerms": "別途相談",
+        "notes": "legacy-gravure-fixture",
+        "calculationVersion": "2026-10.2-gravure-master",
+        "resultHash": "d4431b34150045dd909b0243de6389246cebcd7f1296d3550f765459f77d7d0c",
+        "payload": {
+          "customerPostalCode": "577-0051",
+          "customerTelephone": "06-1234-5678",
+          "customerAddress": "大阪府柏原市テスト1-1",
+          "customerEmail": "customer@legacy.test",
+          "printingMethod": "gravure",
+          "quantity": "80000",
+          "filmOrderLengthM": "6000",
+          "calculationFilmTotal": "586295",
+          "calculationRequest": {
+            "spec": {
+              "sizeKey": "tube-35x80",
+              "fillMlPerChamber": "10",
+              "connectedChambers": 1,
+              "fillingMethod": "hopper",
+              "fillingLanes": 4,
+              "isCustom": false,
+              "colorCount": 2,
+              "bulkUnitPrice": "0",
+              "skuCount": 2,
+              "skuQuantities": [
+                "40000",
+                "40000"
+              ],
+              "skuNames": [
+                "Serum",
+                "Emulsion"
+              ],
+              "skuFillMlPerChamber": [
+                "10",
+                "30"
+              ],
+              "skuColorCounts": [
+                "2",
+                "4"
+              ]
+            },
+            "quantity": "80000",
+            "printingMethod": "gravure",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                },
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "gravureYRows": [
+              {
+                "id": -1,
+                "webWidthMm": 356,
+                "laneCount": 1,
+                "printTierM": 2000,
+                "approxOutputLengthM": "1700",
+                "supplierUnitPriceYenPerM": "141.00",
+                "plateBaseYenPerColor": "26000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -2,
+                "webWidthMm": 356,
+                "laneCount": 1,
+                "printTierM": 4000,
+                "approxOutputLengthM": "3500",
+                "supplierUnitPriceYenPerM": "107.30",
+                "plateBaseYenPerColor": "26000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -3,
+                "webWidthMm": 356,
+                "laneCount": 2,
+                "printTierM": 2000,
+                "approxOutputLengthM": "3400",
+                "supplierUnitPriceYenPerM": "101.20",
+                "plateBaseYenPerColor": "32000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -4,
+                "webWidthMm": 356,
+                "laneCount": 2,
+                "printTierM": 4000,
+                "approxOutputLengthM": "7000",
+                "supplierUnitPriceYenPerM": "76.80",
+                "plateBaseYenPerColor": "32000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -5,
+                "webWidthMm": 476,
+                "laneCount": 1,
+                "printTierM": 2000,
+                "approxOutputLengthM": "1700",
+                "supplierUnitPriceYenPerM": "141.50",
+                "plateBaseYenPerColor": "27000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -6,
+                "webWidthMm": 476,
+                "laneCount": 1,
+                "printTierM": 4000,
+                "approxOutputLengthM": "3500",
+                "supplierUnitPriceYenPerM": "125.60",
+                "plateBaseYenPerColor": "27000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -7,
+                "webWidthMm": 476,
+                "laneCount": 2,
+                "printTierM": 2000,
+                "approxOutputLengthM": "3400",
+                "supplierUnitPriceYenPerM": "132.00",
+                "plateBaseYenPerColor": "33000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -8,
+                "webWidthMm": 476,
+                "laneCount": 2,
+                "printTierM": 4000,
+                "approxOutputLengthM": "7000",
+                "supplierUnitPriceYenPerM": "99.70",
+                "plateBaseYenPerColor": "33000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -9,
+                "webWidthMm": 556,
+                "laneCount": 1,
+                "printTierM": 2000,
+                "approxOutputLengthM": "1700",
+                "supplierUnitPriceYenPerM": "160.80",
+                "plateBaseYenPerColor": "28000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -10,
+                "webWidthMm": 556,
+                "laneCount": 1,
+                "printTierM": 4000,
+                "approxOutputLengthM": "3500",
+                "supplierUnitPriceYenPerM": "126.30",
+                "plateBaseYenPerColor": "28000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -11,
+                "webWidthMm": 620,
+                "laneCount": 1,
+                "printTierM": 2000,
+                "approxOutputLengthM": "1700",
+                "supplierUnitPriceYenPerM": "176.00",
+                "plateBaseYenPerColor": "32000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              },
+              {
+                "id": -12,
+                "webWidthMm": 620,
+                "laneCount": 1,
+                "printTierM": 4000,
+                "approxOutputLengthM": "3500",
+                "supplierUnitPriceYenPerM": "133.50",
+                "plateBaseYenPerColor": "32000",
+                "sellerMarkup": "1.12",
+                "effectiveFrom": "2026-12-18",
+                "effectiveTo": "2026-12-18",
+                "memo": "code fallback",
+                "updatedBy": "system",
+                "updatedAt": "1970-01-01T00:00:00.000Z",
+                "supersededById": null,
+                "supersededAt": null
+              }
+            ],
+            "targetMargins": [
+              "0.2",
+              "0.25",
+              "0.3"
+            ],
+            "recommendationMode": true,
+            "selectedCandidateId": "",
+            "selectedCandidateTargetMargins": [
+              "0.2",
+              "0.25",
+              "0.3"
+            ]
+          },
+          "purchaseOrder": {
+            "printingMethod": "gravure",
+            "pouchQuantity": "80000",
+            "filmComposition": "PET12+AL7+PET12+LLDPE50",
+            "requiredLengthM": "1911.111111111111111111111111111111111111",
+            "orderLengthM": "6000",
+            "effectiveLengthM": "5500",
+            "lossM": "500",
+            "lossRate": "0.10",
+            "webWidthMm": 500,
+            "webWidthsMm": [
+              500
+            ],
+            "filmCostYen": "586295",
+            "lanes": 2,
+            "pitchMm": "88",
+            "prodMultiplier": 1,
+            "colorCount": 6,
+            "skuColorCounts": [
+              "2",
+              "4"
+            ],
+            "skuOrderDetails": [
+              {
+                "skuCode": "SKU-1",
+                "name": "Serum",
+                "quantity": "40000",
+                "colorCount": "2",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "6000",
+                "webWidthMm": 500,
+                "multiplier": 1
+              },
+              {
+                "skuCode": "SKU-2",
+                "name": "Emulsion",
+                "quantity": "40000",
+                "colorCount": "4",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "6000",
+                "webWidthMm": 500,
+                "multiplier": 1
+              }
+            ],
+            "procurementRoute": "K",
+            "customMold": {
+              "quantity": "1",
+              "costYen": "0"
+            },
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "5500",
+            "productionPatternLengthM": "6000",
+            "gravureLossM": "500",
+            "copperPlate": {
+              "quantity": 6,
+              "plateWidthMm": "600",
+              "diameterMm": 42,
+              "minimumPriceYen": "32000",
+              "unitPriceYen": "32000",
+              "priceYen": "192000"
+            }
+          },
+          "calculationChecklistSnapshot": {
+            "checklistVersion": "2026-09.3",
+            "calculationVersion": "2026-10.2-gravure-master",
+            "sourceHash": "d4431b34150045dd909b0243de6389246cebcd7f1296d3550f765459f77d7d0c",
+            "resultHash": "d4431b34150045dd909b0243de6389246cebcd7f1296d3550f765459f77d7d0c",
+            "printingMethod": "gravure",
+            "quotationNumber": "",
+            "customerName": "",
+            "customerCode": "",
+            "quantity": "80000",
+            "connectedChambers": 1,
+            "chamberCount": "80000",
+            "widthMm": "500",
+            "lengthMm": "80",
+            "pouchWidthMm": "35",
+            "pouchLengthMm": "80",
+            "pitchMm": "88",
+            "pitchAddMm": "8",
+            "materialWidthMm": "500",
+            "fillMlPerChamber": "20",
+            "totalFillMlPerPouch": "20",
+            "fillingMethod": "hopper",
+            "fillingLanes": 4,
+            "chambers": [
+              {
+                "position": 1,
+                "liquidName": "バルク",
+                "fillMl": "10",
+                "bulkUnitPriceYen": "0"
+              }
+            ],
+            "chambersBySku": [
+              [],
+              []
+            ],
+            "liquids": [
+              {
+                "liquidName": "バルク",
+                "bulkUnitPriceYen": "0",
+                "usageMl": "1822000",
+                "testFillMl": "60000",
+                "initialChargeMl": "2000",
+                "costYen": "0"
+              }
+            ],
+            "productionLanes": 2,
+            "bulkUnitPrice": "0",
+            "bulkLossRate": "0.1",
+            "bulkUsageMl": "1822000",
+            "bulkUsageBySku": [
+              {
+                "skuCode": "SKU-1",
+                "name": "充填物1",
+                "quantity": "40000",
+                "fillMlPerChamber": "10",
+                "initialChargeMl": "2000",
+                "testFillMl": "60000",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "502000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-1",
+                    "skuName": "充填物1",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "40000",
+                    "usageMl": "502000",
+                    "initialChargeMl": "2000",
+                    "testFillMl": "60000",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              },
+              {
+                "skuCode": "SKU-2",
+                "name": "充填物2",
+                "quantity": "40000",
+                "fillMlPerChamber": "30",
+                "initialChargeMl": "0",
+                "testFillMl": "0",
+                "bulkUnitPriceYen": "0",
+                "liquidKey": "バルク",
+                "usageMl": "1320000",
+                "costYen": "0",
+                "liquids": [
+                  {
+                    "skuCode": "SKU-2",
+                    "skuName": "充填物2",
+                    "liquidName": "バルク",
+                    "liquidKey": "バルク",
+                    "quantity": "40000",
+                    "usageMl": "1320000",
+                    "initialChargeMl": "0",
+                    "testFillMl": "0",
+                    "bulkUnitPriceYen": "0",
+                    "costYen": "0"
+                  }
+                ]
+              }
+            ],
+            "bulkUsageBySkuLiquid": [
+              {
+                "skuCode": "SKU-1",
+                "skuName": "充填物1",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "40000",
+                "usageMl": "502000",
+                "initialChargeMl": "2000",
+                "testFillMl": "60000",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              },
+              {
+                "skuCode": "SKU-2",
+                "skuName": "充填物2",
+                "liquidName": "バルク",
+                "liquidKey": "バルク",
+                "quantity": "40000",
+                "usageMl": "1320000",
+                "initialChargeMl": "0",
+                "testFillMl": "0",
+                "bulkUnitPriceYen": "0",
+                "costYen": "0"
+              }
+            ],
+            "bulkCost": "0",
+            "bulkInitialChargeMl": "2000",
+            "bulkTestFillMl": "60000",
+            "customCharge": "0",
+            "baseProductionSpeedPerMinute": "100",
+            "effectiveProductionSpeed": "6000",
+            "lanesPerCycle": 4,
+            "productionRunQuantity": "88888.88888888888888888888888888888888889",
+            "productionHours": "14.81481481481481481481481481481481481482",
+            "inspectionHours": "59.25925925925925925925925925925925925926",
+            "singleConnectedFillingCostPerPiece": "3.1",
+            "connectedFillingSurchargeRate": "0",
+            "inspectionSpeed": "1500",
+            "laborPerHour": "2500",
+            "machineChargePerHour": "2176.126984126984126984126984126984126984",
+            "variableProcessingTotal": "217424.2",
+            "fixedLotCost": "23380.7",
+            "totalCostPerPiece": "12.8",
+            "costTotal": "1019099.9",
+            "sellingPrices": [
+              {
+                "margin": "0.2",
+                "pricePerPiece": "16",
+                "totalSales": "1280000",
+                "profit": "256000"
+              },
+              {
+                "margin": "0.25",
+                "pricePerPiece": "17.1",
+                "totalSales": "1368000",
+                "profit": "344000"
+              },
+              {
+                "margin": "0.3",
+                "pricePerPiece": "18.3",
+                "totalSales": "1464000",
+                "profit": "440000"
+              }
+            ],
+            "film": {
+              "requiredLengthM": "1911.111111111111111111111111111111111111",
+              "orderLengthM": "6000",
+              "lossM": "500",
+              "effectiveLengthM": "5500",
+              "actualQuantity": "80000",
+              "pricingQuantity": "80000",
+              "unitPrice": "97.71583333333333333333333333333333333333",
+              "filmBaseCost": "319426.9",
+              "domesticShipping": "0",
+              "overseasShipping": "121000",
+              "customs": "19165.7",
+              "filmTotal": "586295",
+              "filmCostPerPiece": "7.4",
+              "shippingTrips": "11",
+              "orderAdjustment": "none",
+              "skuCosts": []
+            },
+            "setupCost": "0",
+            "setupCostPerPiece": "0",
+            "setupCostUnit": "0",
+            "setupQuantity": "1",
+            "gravure": {
+              "pricingMode": "standard",
+              "materialCostYen": "208051.875",
+              "printingCostYen": "21375",
+              "laminationCostYen": "90000",
+              "filmCostYen": "319426.875",
+              "manufacturerMarginCostYen": "63885.375",
+              "smallWidthTier": false,
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "customsBaseCostYen": "383312.25",
+              "customsCostYen": "19165.6125",
+              "overseasShippingCostYen": "121000",
+              "shippingTrips": 11,
+              "copperPlateCount": 6,
+              "copperPlateUnitPriceYen": "32000",
+              "copperPlateCostYen": "192000",
+              "materialWidthMm": "500",
+              "finalHeatSealWidthMm": "510"
+            },
+            "gravureParameters": {
+              "petUnitPriceYenPerKg": "537.5",
+              "alUnitPriceYenPerKg": "1312.5",
+              "lldpeUnitPriceYenPerKg": "562.5",
+              "printingUnitPriceYenPerM": "2.375",
+              "laminationUnitPriceYenPerMWithAl": "10",
+              "laminationUnitPriceYenPerMWithoutAl": "8.125",
+              "newCopperPlateUnitPriceYen": "6.25",
+              "copperPlateWidthExtraMm": "100",
+              "copperPlateMinimumDiameterMm": "420",
+              "deliverablePatternLengthM": "5500",
+              "productionPatternLengthM": "6000",
+              "overseasShippingUnitM": "500",
+              "overseasShippingPerTripYen": "11000",
+              "manufacturerMarginRate": "0.20",
+              "customsRate": "0.05",
+              "smallWidthThresholdMm": "50",
+              "smallWidthOrderPatternLengthM": "11000",
+              "smallWidthProductionPatternLengthM": "12000",
+              "smallWidthManufacturerUnitPriceKRWPerM": "410",
+              "krwPer100Yen": "800"
+            },
+            "skus": [
+              {
+                "name": "Serum",
+                "quantity": "40000",
+                "fillMlPerChamber": "10",
+                "colorCount": "2",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "6000",
+                "multiplier": 1,
+                "webWidthMm": 500,
+                "appliedBand": ""
+              },
+              {
+                "name": "Emulsion",
+                "quantity": "40000",
+                "fillMlPerChamber": "30",
+                "colorCount": "4",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "orderLengthM": "6000",
+                "multiplier": 1,
+                "webWidthMm": 500,
+                "appliedBand": ""
+              }
+            ],
+            "orderPatternCount": 1,
+            "deliverablePatternLengthM": "5500",
+            "productionPatternLengthM": "6000",
+            "sellerProfitCost": "62817.4",
+            "parameters": {
+              "lossRate": "0.10",
+              "lossMinM": "80",
+              "domesticShippingPerTrip": "2000",
+              "overseasShippingPerTrip": "16000",
+              "customsThreshold": "200000",
+              "customsHighCharge": "6600",
+              "customsPerTrip": "200",
+              "bulkLossRate": "0.1",
+              "fillTestRuns": "500",
+              "laborPerHour": "2500",
+              "machineChargePerHour": "2176.126984126984126984126984126984126984",
+              "productionSpeedPerMinute": "100",
+              "inspectionSpeed": "1500",
+              "setupTime": "3",
+              "cleanupTime": "2",
+              "customPouchCharge": "285400",
+              "hopperInitialChargeMl": "2000",
+              "pressureInitialChargeMl": "8000",
+              "digitalFilmMinTotalM": "500",
+              "digitalFilmMinSkuM": "300",
+              "commissionRate": "0.20",
+              "sellerProfitRate": "0.12",
+              "filmUnitPrices": {
+                "lte570": {
+                  "500": "328",
+                  "1000": "252",
+                  "1500": "226"
+                },
+                "571to740": {
+                  "500": "365",
+                  "1000": "280",
+                  "1500": "252"
+                }
+              },
+              "shippingUnitsM": {
+                "400": [
+                  556,
+                  580,
+                  620
+                ],
+                "500": [
+                  356,
+                  396,
+                  464,
+                  476,
+                  512,
+                  736
+                ]
+              }
+            },
+            "sascheCandidates": [
+              {
+                "id": "Y-356-1-2000",
+                "webWidthMm": 356,
+                "matchedWidthMm": 356,
+                "laneCount": 1,
+                "printTierM": 2000,
+                "patternCount": 1,
+                "filmLabel": "Y",
+                "baseApproxLengthM": 1700,
+                "supplierUnitPriceYenPerM": "141.00",
+                "sellerMarkup": "1.12",
+                "filmUnitPriceYen": "157.92",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "quantity": "80000",
+                "colorCount": 6,
+                "plateUnitPriceYen": "29120",
+                "plateTotalYen": "174720",
+                "adjustedQuantity": "71162",
+                "quantityReductionRatio": "11.0475",
+                "quantityToleranceExceeded": false,
+                "outputLengthM": "1700",
+                "filmTotalYen": "268464",
+                "skuOutputLengthsM": [
+                  "1700"
+                ],
+                "skuPatternIds": [
+                  "Y-356-1-2000"
+                ],
+                "sourceRows": [
+                  {
+                    "id": -1,
+                    "webWidthMm": 356,
+                    "laneCount": 1,
+                    "printTierM": 2000,
+                    "approxOutputLengthM": "1700",
+                    "supplierUnitPriceYenPerM": "141.00",
+                    "plateBaseYenPerColor": "26000",
+                    "sellerMarkup": "1.12",
+                    "effectiveFrom": "2026-12-18",
+                    "effectiveTo": "2026-12-18",
+                    "memo": "code fallback",
+                    "updatedBy": "system",
+                    "updatedAt": "1970-01-01T00:00:00.000Z",
+                    "supersededById": null,
+                    "supersededAt": null
+                  }
+                ],
+                "surplusLengthM": "0",
+                "shortageLengthM": "211.111111111111111111111111111111111111",
+                "surplusRatio": "0",
+                "feasible": true,
+                "recommended": false,
+                "comparisonRank": 0
+              },
+              {
+                "id": "Y-356-1-4000",
+                "webWidthMm": 356,
+                "matchedWidthMm": 356,
+                "laneCount": 1,
+                "printTierM": 4000,
+                "patternCount": 1,
+                "filmLabel": "Y",
+                "baseApproxLengthM": 3500,
+                "supplierUnitPriceYenPerM": "107.30",
+                "sellerMarkup": "1.12",
+                "filmUnitPriceYen": "120.176",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "quantity": "80000",
+                "colorCount": 6,
+                "plateUnitPriceYen": "29120",
+                "plateTotalYen": "174720",
+                "adjustedQuantity": "146511",
+                "quantityReductionRatio": "-83.13875",
+                "quantityToleranceExceeded": false,
+                "outputLengthM": "3500",
+                "filmTotalYen": "420616",
+                "skuOutputLengthsM": [
+                  "3500"
+                ],
+                "skuPatternIds": [
+                  "Y-356-1-4000"
+                ],
+                "sourceRows": [
+                  {
+                    "id": -2,
+                    "webWidthMm": 356,
+                    "laneCount": 1,
+                    "printTierM": 4000,
+                    "approxOutputLengthM": "3500",
+                    "supplierUnitPriceYenPerM": "107.30",
+                    "plateBaseYenPerColor": "26000",
+                    "sellerMarkup": "1.12",
+                    "effectiveFrom": "2026-12-18",
+                    "effectiveTo": "2026-12-18",
+                    "memo": "code fallback",
+                    "updatedBy": "system",
+                    "updatedAt": "1970-01-01T00:00:00.000Z",
+                    "supersededById": null,
+                    "supersededAt": null
+                  }
+                ],
+                "surplusLengthM": "1588.888888888888888888888888888888888889",
+                "shortageLengthM": "0",
+                "surplusRatio": "83.13953488372093023255813953488372093024",
+                "feasible": true,
+                "recommended": false,
+                "comparisonRank": 0
+              },
+              {
+                "id": "Y-356-2-2000",
+                "webWidthMm": 356,
+                "matchedWidthMm": 356,
+                "laneCount": 2,
+                "printTierM": 2000,
+                "patternCount": 1,
+                "filmLabel": "Y",
+                "baseApproxLengthM": 3400,
+                "supplierUnitPriceYenPerM": "101.20",
+                "sellerMarkup": "1.12",
+                "filmUnitPriceYen": "113.344",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "quantity": "80000",
+                "colorCount": 6,
+                "plateUnitPriceYen": "35840",
+                "plateTotalYen": "215040",
+                "adjustedQuantity": "142325",
+                "quantityReductionRatio": "-77.90625",
+                "quantityToleranceExceeded": false,
+                "outputLengthM": "3400",
+                "filmTotalYen": "385369.6",
+                "skuOutputLengthsM": [
+                  "3400"
+                ],
+                "skuPatternIds": [
+                  "Y-356-2-2000"
+                ],
+                "sourceRows": [
+                  {
+                    "id": -3,
+                    "webWidthMm": 356,
+                    "laneCount": 2,
+                    "printTierM": 2000,
+                    "approxOutputLengthM": "3400",
+                    "supplierUnitPriceYenPerM": "101.20",
+                    "plateBaseYenPerColor": "32000",
+                    "sellerMarkup": "1.12",
+                    "effectiveFrom": "2026-12-18",
+                    "effectiveTo": "2026-12-18",
+                    "memo": "code fallback",
+                    "updatedBy": "system",
+                    "updatedAt": "1970-01-01T00:00:00.000Z",
+                    "supersededById": null,
+                    "supersededAt": null
+                  }
+                ],
+                "surplusLengthM": "1488.888888888888888888888888888888888889",
+                "shortageLengthM": "0",
+                "surplusRatio": "77.90697674418604651162790697674418604652",
+                "feasible": true,
+                "recommended": false,
+                "comparisonRank": 0
+              },
+              {
+                "id": "Y-356-2-4000",
+                "webWidthMm": 356,
+                "matchedWidthMm": 356,
+                "laneCount": 2,
+                "printTierM": 4000,
+                "patternCount": 1,
+                "filmLabel": "Y",
+                "baseApproxLengthM": 7000,
+                "supplierUnitPriceYenPerM": "76.80",
+                "sellerMarkup": "1.12",
+                "filmUnitPriceYen": "86.016",
+                "requiredLengthM": "1911.111111111111111111111111111111111111",
+                "quantity": "80000",
+                "colorCount": 6,
+                "plateUnitPriceYen": "35840",
+                "plateTotalYen": "215040",
+                "adjustedQuantity": "293023",
+                "quantityReductionRatio": "-266.27875",
+                "quantityToleranceExceeded": false,
+                "outputLengthM": "7000",
+                "filmTotalYen": "602112",
+                "skuOutputLengthsM": [
+                  "7000"
+                ],
+                "skuPatternIds": [
+                  "Y-356-2-4000"
+                ],
+                "sourceRows": [
+                  {
+                    "id": -4,
+                    "webWidthMm": 356,
+                    "laneCount": 2,
+                    "printTierM": 4000,
+                    "approxOutputLengthM": "7000",
+                    "supplierUnitPriceYenPerM": "76.80",
+                    "plateBaseYenPerColor": "32000",
+                    "sellerMarkup": "1.12",
+                    "effectiveFrom": "2026-12-18",
+                    "effectiveTo": "2026-12-18",
+                    "memo": "code fallback",
+                    "updatedBy": "system",
+                    "updatedAt": "1970-01-01T00:00:00.000Z",
+                    "supersededById": null,
+                    "supersededAt": null
+                  }
+                ],
+                "surplusLengthM": "5088.888888888888888888888888888888888889",
+                "shortageLengthM": "0",
+                "surplusRatio": "266.2790697674418604651162790697674418605",
+                "feasible": true,
+                "recommended": false,
+                "comparisonRank": 0
+              }
+            ]
+          },
+          "resultHash": "d4431b34150045dd909b0243de6389246cebcd7f1296d3550f765459f77d7d0c",
+          "pricingSnapshotJson": "{\"id\":\"daafae4e-6973-46d0-83c5-42875be7cf91\",\"sha256\":\"ad0518cf908f89a0e8f023b740e678869f820d981598ca2410937e22beb413ab\",\"publicProjection\":{\"pricingSnapshot\":{\"id\":\"daafae4e-6973-46d0-83c5-42875be7cf91\",\"sha256\":\"ad0518cf908f89a0e8f023b740e678869f820d981598ca2410937e22beb413ab\",\"resolverVersion\":\"gravure-pricing-master-v1\",\"asOf\":\"2026-12-18\",\"view\":\"redacted\"},\"calculationVersion\":\"2026-10.2-gravure-master\",\"printingMethod\":\"gravure\",\"quantity\":\"80000\",\"connectedChambers\":1,\"fillingMethod\":\"hopper\",\"size\":{\"widthMm\":\"0\",\"lengthMm\":\"0\"},\"selectedCandidateId\":\"\",\"resultHash\":\"d4431b34150045dd909b0243de6389246cebcd7f1296d3550f765459f77d7d0c\",\"candidates\":[{\"id\":\"D-1000-80000\",\"route\":\"D\",\"printingMethod\":\"digital\",\"detailLabel\":\"合計 1000m / 1000m帯\",\"materialText\":\"原反 736mm ×2\",\"colorText\":\"2+4（計6色）\",\"compositionText\":\"PET12+AL7+PET12+LLDPE50\",\"pouchSpecText\":\"パウチ 35×80mm ／ 1連 ／ 4列\",\"patternText\":\"原反 736mm ×2 ／ 1000m ／ 1000m帯\",\"adjustedQuantity\":\"80000\",\"capacityQuantity\":\"83720\",\"adjustedSkuQuantities\":[\"40000\",\"40000\"],\"requiredLengthM\":\"1911.111111111111111111111111111111111111\",\"orderLengthM\":\"1000\",\"effectiveLengthM\":\"1800\",\"filmTotalYen\":\"358600\",\"filmCostPerPieceYen\":\"4.4825\",\"allInCostPerPieceYen\":\"7.5\"},{\"id\":\"K-1-1-460464-exact\",\"route\":\"K\",\"printingMethod\":\"gravure\",\"detailLabel\":\"韓国輸入 パターン 1+1\",\"materialText\":\"原反 500mm ／ パターン 1+1 ／ 12000m\",\"colorText\":\"2+4（計6色）\",\"compositionText\":\"PET12+AL7+PET12+LLDPE50\",\"pouchSpecText\":\"パウチ 35×80mm ／ 1連 ／ 4列\",\"patternText\":\"原反 500mm ／ パターン 1+1 ／ 12000m ／ 2+4（計6色）\",\"adjustedQuantity\":\"80000\",\"capacityQuantity\":\"460464\",\"adjustedSkuQuantities\":[\"40000\",\"40000\"],\"requiredLengthM\":\"1911.111111111111111111111111111111111111\",\"orderLengthM\":\"12000\",\"effectiveLengthM\":\"11000\",\"filmTotalYen\":\"1172590\",\"filmCostPerPieceYen\":\"14.657375\",\"allInCostPerPieceYen\":\"20.1\"},{\"id\":\"Y-Y-356-1-2000+Y-356-1-2000-exact\",\"route\":\"Y\",\"printingMethod\":\"gravure\",\"detailLabel\":\"国内 356mm / 1丁 / 2000m印刷\",\"materialText\":\"原反 356mm / 1丁 / SKUごと 1700m+1700m ／ 合計3400m\",\"colorText\":\"2+4（計6色）\",\"compositionText\":\"PET12+AL7+PET12+LLDPE50\",\"pouchSpecText\":\"パウチ 35×80mm ／ 1連 ／ 4列\",\"patternText\":\"原反 356mm / 1丁 / SKUごと 1700m+1700m ／ 合計3400m ／ 2+4（計6色）\",\"adjustedQuantity\":\"80000\",\"capacityQuantity\":\"142324\",\"adjustedSkuQuantities\":[\"40000\",\"40000\"],\"requiredLengthM\":\"1911.111111111111111111111111111111111111\",\"orderLengthM\":\"3400\",\"effectiveLengthM\":\"3400\",\"filmTotalYen\":\"536928\",\"filmCostPerPieceYen\":\"6.7116\",\"allInCostPerPieceYen\":\"12\"}],\"publicProjectionHash\":\"d823ab1a6bdd916f5deb4ed6b8f5eed916493ef333c8ce0c73f113822dac5167\"}}",
+          "pricingSnapshot": {
+            "id": "daafae4e-6973-46d0-83c5-42875be7cf91",
+            "sha256": "ad0518cf908f89a0e8f023b740e678869f820d981598ca2410937e22beb413ab",
+            "publicProjection": {
+              "pricingSnapshot": {
+                "id": "daafae4e-6973-46d0-83c5-42875be7cf91",
+                "sha256": "ad0518cf908f89a0e8f023b740e678869f820d981598ca2410937e22beb413ab",
+                "resolverVersion": "gravure-pricing-master-v1",
+                "asOf": "2026-12-18",
+                "view": "redacted"
+              },
+              "calculationVersion": "2026-10.2-gravure-master",
+              "printingMethod": "gravure",
+              "quantity": "80000",
+              "connectedChambers": 1,
+              "fillingMethod": "hopper",
+              "size": {
+                "widthMm": "0",
+                "lengthMm": "0"
+              },
+              "selectedCandidateId": "",
+              "resultHash": "d4431b34150045dd909b0243de6389246cebcd7f1296d3550f765459f77d7d0c",
+              "candidates": [
+                {
+                  "id": "D-1000-80000",
+                  "route": "D",
+                  "printingMethod": "digital",
+                  "detailLabel": "合計 1000m / 1000m帯",
+                  "materialText": "原反 736mm ×2",
+                  "colorText": "2+4（計6色）",
+                  "compositionText": "PET12+AL7+PET12+LLDPE50",
+                  "pouchSpecText": "パウチ 35×80mm ／ 1連 ／ 4列",
+                  "patternText": "原反 736mm ×2 ／ 1000m ／ 1000m帯",
+                  "adjustedQuantity": "80000",
+                  "capacityQuantity": "83720",
+                  "adjustedSkuQuantities": [
+                    "40000",
+                    "40000"
+                  ],
+                  "requiredLengthM": "1911.111111111111111111111111111111111111",
+                  "orderLengthM": "1000",
+                  "effectiveLengthM": "1800",
+                  "filmTotalYen": "358600",
+                  "filmCostPerPieceYen": "4.4825",
+                  "allInCostPerPieceYen": "7.5"
+                },
+                {
+                  "id": "K-1-1-460464-exact",
+                  "route": "K",
+                  "printingMethod": "gravure",
+                  "detailLabel": "韓国輸入 パターン 1+1",
+                  "materialText": "原反 500mm ／ パターン 1+1 ／ 12000m",
+                  "colorText": "2+4（計6色）",
+                  "compositionText": "PET12+AL7+PET12+LLDPE50",
+                  "pouchSpecText": "パウチ 35×80mm ／ 1連 ／ 4列",
+                  "patternText": "原反 500mm ／ パターン 1+1 ／ 12000m ／ 2+4（計6色）",
+                  "adjustedQuantity": "80000",
+                  "capacityQuantity": "460464",
+                  "adjustedSkuQuantities": [
+                    "40000",
+                    "40000"
+                  ],
+                  "requiredLengthM": "1911.111111111111111111111111111111111111",
+                  "orderLengthM": "12000",
+                  "effectiveLengthM": "11000",
+                  "filmTotalYen": "1172590",
+                  "filmCostPerPieceYen": "14.657375",
+                  "allInCostPerPieceYen": "20.1"
+                },
+                {
+                  "id": "Y-Y-356-1-2000+Y-356-1-2000-exact",
+                  "route": "Y",
+                  "printingMethod": "gravure",
+                  "detailLabel": "国内 356mm / 1丁 / 2000m印刷",
+                  "materialText": "原反 356mm / 1丁 / SKUごと 1700m+1700m ／ 合計3400m",
+                  "colorText": "2+4（計6色）",
+                  "compositionText": "PET12+AL7+PET12+LLDPE50",
+                  "pouchSpecText": "パウチ 35×80mm ／ 1連 ／ 4列",
+                  "patternText": "原反 356mm / 1丁 / SKUごと 1700m+1700m ／ 合計3400m ／ 2+4（計6色）",
+                  "adjustedQuantity": "80000",
+                  "capacityQuantity": "142324",
+                  "adjustedSkuQuantities": [
+                    "40000",
+                    "40000"
+                  ],
+                  "requiredLengthM": "1911.111111111111111111111111111111111111",
+                  "orderLengthM": "3400",
+                  "effectiveLengthM": "3400",
+                  "filmTotalYen": "536928",
+                  "filmCostPerPieceYen": "6.7116",
+                  "allInCostPerPieceYen": "12"
+                }
+              ],
+              "publicProjectionHash": "d823ab1a6bdd916f5deb4ed6b8f5eed916493ef333c8ce0c73f113822dac5167"
+            }
+          },
+          "fillingUnitDisplay": "4.3",
+          "fillingAmountDisplay": "344000",
+          "bulkUnitDisplay": "0",
+          "bulkAmountDisplay": "0",
+          "setupUnitDisplay": "0",
+          "setupAmountDisplay": "0",
+          "setupQuantity": "1",
+          "copperUnitDisplay": "35200",
+          "copperColorCount": "6",
+          "copperAmountDisplay": "211200",
+          "customUnitDisplay": "0",
+          "customAmountDisplay": "0",
+          "customQuantity": "1",
+          "filmUnitDisplay": "139.6",
+          "filmPouchUnitDisplay": "10.47",
+          "filmAmountDisplay": "837600",
+          "adjustmentDisplay": "-",
+          "pricePerPieceDisplay": "17.41",
+          "subtotalDisplay": "1392800",
+          "taxDisplay": "139280",
+          "grandTotalDisplay": "1532080",
+          "calculationVersion": "2026-10.2-gravure-master"
+        }
+      },
+      "expected": {
+        "validUntil": "2027-01-15",
+        "calculationVersion": "2026-10.2-gravure-master"
+      }
+    }
+  ]
+}

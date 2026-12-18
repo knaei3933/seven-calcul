@@ -888,9 +888,10 @@ describe("quotation UI", () => {
       parameters: defaultParameters, gravureParameters: defaultGravureRollParameters(),
     };
     const originalCalculation = calculatePouchCost({ ...input, recommendationMode: true });
-    const plan = originalCalculation.recommendationCandidates!.find((candidate) => candidate.route === "D")!;
-    expect(plan.isFulfilling).toBe(true);
-    expect(plan.isExactQuantity).toBe(true);
+    // L2 잔여: 용량 부족 D 계획은 ful=false 가 되지만 선택 가능·경고 표시는 유지된다.
+    const plan = originalCalculation.recommendationCandidates!
+      .find((candidate) => candidate.route === "D" && Number(candidate.capacityQuantity) < 30000)!;
+    expect(plan.isFulfilling).toBe(false);
     expect(Number(plan.capacityQuantity)).toBeLessThan(30000);
     global.fetch = vi.fn(async (_url, init) => {
       const body = JSON.parse(String(init?.body));
@@ -919,9 +920,15 @@ describe("quotation UI", () => {
     await user.click(screen.getByTestId("candidate-recompare"));
     const modal = await screen.findByTestId("recommendation-modal");
     expect(within(modal).getByTestId("comparison-D")).toBeInTheDocument();
-    expect(within(modal).getByTestId("candidate-D-capacity-shortage"))
-      .toHaveTextContent("製作可能数不足 12,500枚");
-    expect(within(modal).queryByRole("button", { name: "不足プランを比較する" })).toBeNull();
+    // L2 잔여: D 대표는 수량을 충족하는 계획이고, 용량 부족 계획은 비교 토글 뒤에 남는다.
+    const coveringCard = within(modal).getByTestId("comparison-D");
+    expect(coveringCard).not.toHaveTextContent("製作可能数不足");
+    await user.click(within(modal).getByRole("button", { name: "不足プランを比較する" }));
+    const shortCard = await within(modal).findByTestId("candidate-D-capacity-shortage");
+    expect(shortCard).toHaveTextContent("製作可能数不足 12,500枚");
+    // 그래도 선택 가능하다: 부족 계획을 클릭하면 계획 수량 30,000 이 입력에 반영된다.
+    await user.click(shortCard.closest("button")!);
+    await waitFor(() => expect((screen.getByLabelText("発注数量 (枚)") as HTMLInputElement).value).toBe("30000"));
   });
 
   it.each([
@@ -1243,8 +1250,12 @@ describe("quotation UI", () => {
     expect(within(modal).getByTestId("all-in-comparison")).toHaveAccessibleName(/すべて合算した原価比較/);
     expect(within(modal).getByTestId("comparison-input")).toBeInTheDocument();
     expect(within(modal).getByTestId("comparison-Y")).toBeInTheDocument();
-    expect(within(modal).getByTestId("candidate-D-capacity-shortage"))
+    // L2 잔여: 용량 부족 D 계획은 비교 토글 뒤에서 경고와 함께 표시된다.
+    await user.click(within(modal).getByRole("button", { name: "不足プランを比較する" }));
+    expect(await within(modal).findByTestId("candidate-D-capacity-shortage"))
       .toHaveTextContent("製作可能数不足");
+    // 토글 클릭으로 옮겨진 포커스를 모달 닫기 버튼으로 되돌린다(접근성 흐름 유지).
+    within(modal).getByTestId("recommendation-modal-close").focus();
 
     expect(screen.getAllByTestId("recommendation-modal")).toHaveLength(1);
     expect(screen.getAllByTestId("all-in-comparison")).toHaveLength(1);

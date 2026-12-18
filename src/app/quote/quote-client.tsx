@@ -1907,17 +1907,27 @@ export default function PrintableQuotationPage({
   };
 
   // 입력 중에는 친 글자를 그대로 두고, 포커스가 빠질 때(blur/Enter) 확정한다.
+  // 판매 단가 확정은 이익률 칸의 남은 초안을 무효화한다(N-H4: 다른 칸 편집 뒤 초안 재점화 금지).
   const commitPanelPriceDraft = () => {
     if (panelPriceDraft === null) return;
     const raw = panelPriceDraft;
     setPanelPriceDraft(null);
+    setPanelMarginDraft(null);
     commitPanelPrice(raw);
   };
 
-  // 이익률 입력은 사용자가 친 값을 그대로 유지한다(실제 이익률은 옆에 작게 표시).
+  // 이익률 입력은 사용자가 친 값을 그대로 유지하고(L3), 확정 시 단가 칸 초안을 무효화한다.
   const commitPanelMarginDraft = () => {
     if (panelMarginDraft === null) return;
-    commitPanelMargin(panelMarginDraft);
+    const raw = panelMarginDraft;
+    setPanelPriceDraft(null);
+    commitPanelMargin(raw);
+  };
+
+  // 명세·수량 등 다른 값을 고치면 패널 초안은 오래된 값이므로 버린다(N-H4).
+  const invalidatePanelDrafts = () => {
+    setPanelPriceDraft(null);
+    setPanelMarginDraft(null);
   };
 
   const resetPanelToAutomatic = () => {
@@ -2201,6 +2211,7 @@ export default function PrintableQuotationPage({
     };
     // 사용자가 편집한 항목(연결 파생 키)만 기록한다. 소계·세금·합계 등 나머지는
     // 표시 계산(shownTotals)이 매번 다시 계산하므로 이후 편집에 즉시 따라 움직인다.
+    invalidatePanelDrafts();
     const patch: Partial<Record<QuoteFormStringKey, string>> = {};
     editedKeys.forEach((key) => {
       const next = recalculated[key];
@@ -2396,8 +2407,13 @@ export default function PrintableQuotationPage({
     setSaveError("");
     // 明細（充填・フィルム・銅版など）はユーザーの入力値を優先して固定し、
     // 小計との差額は端数調整ラインで吸収する。明細を勝手に再配分しない。
-    // 端数調整・税・合計は表示計算が小計から毎回再計算するため上書きしない。
-    applyPatch({ subtotalDisplay: subtotal.toString() });
+    // 端数調整・税・合計は小計から毎回再計算されるため、手入力の残りをここで初期化する(H)。
+    applyPatch({
+      subtotalDisplay: subtotal.toString(),
+      adjustmentDisplay: "",
+      taxDisplay: "",
+      grandTotalDisplay: "",
+    });
   };
 
   const commitSheetSubtotal = (raw: string, node: HTMLElement) => {
@@ -2407,6 +2423,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, currentDisplay);
       return;
     }
+    invalidatePanelDrafts();
     applyEditedSubtotal(subtotal);
   };
 
@@ -2417,6 +2434,7 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, currentDisplay);
       return;
     }
+    invalidatePanelDrafts();
     applyPatch({ taxDisplay: tax.toString() });
   };
 
@@ -2434,6 +2452,7 @@ export default function PrintableQuotationPage({
       return;
     }
     // 旧見積では同じ税抜小計でも税込合計の端数が異なることがある。
+    invalidatePanelDrafts();
     if (subtotal.eq(shownTotals.subtotal)) {
       setSaveError("");
       applyPatch({ taxDisplay: grandTotal.minus(subtotal).toString(), grandTotalDisplay: grandTotal.toString() });
@@ -2449,8 +2468,15 @@ export default function PrintableQuotationPage({
       rejectInvalidNumber(node, currentDisplay);
       return;
     }
-    // 소계·세금·합계는 표시 계산이 단순조정에서 다시 계산한다(사용자가 친 키만 기록).
-    applyPatch({ adjustmentDisplay: adjustment.toString() });
+    // 단순조정을 직접 고치면 소계 고정을 풀고(명세+조정 = 소계), 세금·합계는 파생값으로
+    // 다시 계산한다(F: 발행 검증기의 줄 합+조정 = 소계 정합).
+    invalidatePanelDrafts();
+    applyPatch({
+      adjustmentDisplay: adjustment.toString(),
+      subtotalDisplay: "",
+      taxDisplay: "",
+      grandTotalDisplay: "",
+    });
   };
 
   const commitQuantity = (raw: string, node: HTMLElement) => {
@@ -2461,6 +2487,7 @@ export default function PrintableQuotationPage({
     }
     // 수량 변경: 사용자가 직접 친 단가(개당 표시)와 합계 표시는 유지하고,
     // 수량에 비례하는 금액 표시만 자동 계산값으로 되돌린다.
+    invalidatePanelDrafts();
     applyPatch({
       quantity: quantity.toString(),
       bulkAmountDisplay: "",

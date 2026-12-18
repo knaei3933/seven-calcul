@@ -303,6 +303,32 @@ describe("sale panel freeze and reissue consistency", () => {
     expect(screen.getByLabelText("充填・加工単価")).toHaveTextContent("120");
   });
 
+  it("does not re-apply a stale margin draft on focus+blur without typing (N-H4)", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+
+    await user.clear(screen.getByTestId("panel-margin-input"));
+    await user.type(screen.getByTestId("panel-margin-input"), "50");
+    await user.tab();
+    const priceAfterMargin = (screen.getByTestId("panel-price-input") as HTMLInputElement).value;
+
+    await user.clear(screen.getByTestId("panel-price-input"));
+    await user.type(screen.getByTestId("panel-price-input"), "150");
+    await user.tab();
+    await waitFor(() => {
+      expect((screen.getByTestId("panel-price-input") as HTMLInputElement).value).toBe("150");
+    });
+
+    // 마진 칸을 포커스만 하고 아무것도 입력하지 않은 채 블러 → 단가 유지(N-H4).
+    await user.click(screen.getByTestId("panel-margin-input"));
+    await user.click(screen.getByTestId("panel-cost-per-piece"));
+    expect((screen.getByTestId("panel-price-input") as HTMLInputElement).value).toBe("150");
+
+    void priceAfterMargin;
+  });
+
   it("sends the typed film amount as displayed instead of the clamped value", async () => {
     const user = userEvent.setup();
     sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));

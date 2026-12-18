@@ -67,7 +67,10 @@ const originalRequest: CalculationInput = {
   selectedCandidateTargetMargins: baseInput.targetMargins,
 };
 const originalResult = calculatePouchCost(originalRequest);
-const candidate = originalResult.recommendationCandidates!.find((item) => item.route === "D")!;
+// L2 잔여: 용량 부족(500m) D 계획을 고정한다 — 이 테스트들은 500m 대 역의 승인·거절 흐름을 검증한다.
+const candidate = originalResult.recommendationCandidates!.find((item) => (
+  item.route === "D" && D(item.capacityQuantity).lt(D(item.adjustedQuantity))
+))!;
 const selectedRequest: CalculationInput = {
   ...baseInput,
   selectedCandidateId: candidate.id,

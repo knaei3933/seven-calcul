@@ -121,11 +121,11 @@ describe("calculate API recommendations", () => {
       })));
     expect(response.status).toBe(200);
     const payload = await response.json();
-    expect(payload.candidates).toHaveLength(4);
+    // L2 잔여: 용량 부족 D 계획(500m·17,500)은 ful=false, 충족 계획(D 커버·K·Y)은 ful=true.
     expect(payload.candidates.filter((candidate: any) => candidate.isFulfilling)
       .map((candidate: any) => candidate.route).sort()).toEqual(["D", "D", "K", "Y"]);
-    expect(payload.candidates.filter((candidate: any) => !candidate.isFulfilling))
-      .toHaveLength(0);
+    expect(payload.candidates.filter((candidate: any) => !candidate.isFulfilling)
+      .map((candidate: any) => candidate.route)).toEqual(["D"]);
     for (const candidate of payload.candidates) {
       expect(typeof candidate.copperPlateTotalYen).toBe("string");
       expect(typeof candidate.allInTotalCostYen).toBe("string");
@@ -180,26 +180,30 @@ describe("calculate API recommendations", () => {
     const candidates = (await first.json()).candidates as Array<{
       id: string;
       adjustedQuantity: string;
+      capacityQuantity: string;
+      isFulfilling: boolean;
     }>;
+    // L2 잔여: 용량 부족 K 계획의 exact 변형은 만들어지지 않고(참고 후보만), 충족 K 가 표시된다.
     const k2 = candidates.find((candidate) => candidate.id === "K-2-825000-exact");
-    const k1 = candidates.find((candidate) => candidate.id === "K-1-412500");
+    const k1 = candidates.find((candidate) => candidate.id.startsWith("K-1-"));
     expect(k2).toBeDefined();
-    expect(k1).toBeDefined();
+    expect(k2!.isFulfilling).toBe(true);
+    expect(k1 === undefined || k1.isFulfilling === false).toBe(true);
 
     const switched = await POST(normalRequest("http://localhost/api/calculate", JSON.stringify({
       ...input,
       // Candidate IDs are minted from the input basis; the selected candidate
       // supplies its own adjusted quantity in the returned projection.
-      selectedCandidateId: k1!.id,
+      selectedCandidateId: k2!.id,
       selectedCandidateTargetMargins: ["0.2", "0.25", "0.3"],
     })));
 
     expect(switched.status).toBe(200);
     const payload = await switched.json();
-    expect(payload.result.selectedCandidateId).toBe(k1!.id);
-    expect(payload.result.quantity).toBe(k1!.adjustedQuantity);
-    expect(payload.returnedProjection.selectedCandidateId).toBe(k1!.id);
-    expect(payload.returnedProjection.quantity).toBe(k1!.adjustedQuantity);
+    expect(payload.result.selectedCandidateId).toBe(k2!.id);
+    expect(payload.result.quantity).toBe(k2!.adjustedQuantity);
+    expect(payload.returnedProjection.selectedCandidateId).toBe(k2!.id);
+    expect(payload.returnedProjection.quantity).toBe(k2!.adjustedQuantity);
   });
 
   it("rejects an unknown selected candidate", async () => {

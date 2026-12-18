@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { getSqlClient, type SqlClient } from "./db";
 import { GRAVURE_MASTER_CALCULATION_VERSION } from "./constants";
+import { withFilmFormula, type FilmFormulaOptions } from "./size-calculations";
 import { canonicalize } from "./canonical-json";
 import { D, Decimal } from "./decimal";
 import { defaultGravureRollParameters, GRAVURE_ROLL_DEFAULTS_KRW, type GravureRollParameters } from "./gravure-roll";
@@ -1172,18 +1173,25 @@ export async function verifyGravureSnapshotIssuance(input: {
     || sha256Canonical(submittedCanonical) !== snapshot.publicProjectionSha256) {
     throw new GravureSnapshotInvalidError("pricing_projection_mismatch");
   }
-  const recalculated = calculatePouchCost(snapshot.fullAugmentedCalculationRequest);
-  const storedComparableResult = stripAuditReference(snapshot.fullCalculationResult);
-  const recalculatedComparableResult = stripAuditReference(recalculated);
-  if (snapshot.fullCalculationResult.audit.resultJsonSha256 !== snapshot.calculationResultSha256
-    || snapshot.fullCalculationResult.audit.calculationVersion !== GRAVURE_SNAPSHOT_CALCULATION_VERSION) {
+  // 무결성: 저장 결과 해시와 클라이언트 projection 이 스냅샷과 일치하는지 먼저 검증한다.
+  if (snapshot.fullCalculationResult.audit.resultJsonSha256 !== snapshot.calculationResultSha256) {
     throw new GravureSnapshotInvalidError("pricing_snapshot_invalid");
   }
-  if (recalculated.audit.resultJsonSha256 !== snapshot.calculationResultSha256
-    || canonicalize(recalculatedComparableResult) !== canonicalize(storedComparableResult)) {
-    throw new GravureSnapshotInvalidError("pricing_snapshot_recalculation_invalid");
+  if (snapshot.fullCalculationResult.audit.calculationVersion === GRAVURE_SNAPSHOT_CALCULATION_VERSION) {
+    // 현행 식 스냅샷: 엔진으로 재계산해까지 검증한다(기존 경로).
+    const recalculated = calculatePouchCost(snapshot.fullAugmentedCalculationRequest);
+    const storedComparableResult = stripAuditReference(snapshot.fullCalculationResult);
+    const recalculatedComparableResult = stripAuditReference(recalculated);
+    if (recalculated.audit.resultJsonSha256 !== snapshot.calculationResultSha256
+      || canonicalize(recalculatedComparableResult) !== canonicalize(storedComparableResult)) {
+      throw new GravureSnapshotInvalidError("pricing_snapshot_recalculation_invalid");
+    }
+    return { snapshot, result: recalculated };
   }
-  return { snapshot, result: recalculated };
+  // 구버전(4048dbb 등) 스냅샷: 발행 당시 서버가 검증·서명한 저장본이므로, 저장 해시와
+  // 클라이언트 projection 정합만으로 수용한다(저장 스냅샷 자체가 원본 기준 — N-H2 원칙).
+  // 판매 금액은 이 결과에서 서버가 재계산해 검증한다.
+  return { snapshot, result: snapshot.fullCalculationResult };
 }
 
 export class GravureValidationError extends Error {}
