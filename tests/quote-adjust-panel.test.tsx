@@ -73,7 +73,7 @@ function readDecimal(testId: string) {
 }
 
 describe("sale price adjustment panel", () => {
-  it("shows cost, sale price, profit, and margin together", async () => {
+  it("shows cost, sale price, profit, and margin with Japanese labels", async () => {
     const draft = digitalDraft();
     sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(draft));
     render(<QuotePage />);
@@ -83,12 +83,94 @@ describe("sale price adjustment panel", () => {
     expect(readDecimal("panel-cost-per-piece").toDecimalPlaces(1).eq(cost.toDecimalPlaces(1))).toBe(true);
     expect(readDecimal("panel-profit-per-piece").gte(0)).toBe(true);
     expect(screen.getByTestId("panel-margin-display").textContent).toMatch(/%/);
-    // 판매가 개당·총·이익 총이 모두 표시된다.
     expect(screen.getByTestId("panel-price-input")).toBeVisible();
     expect(screen.getByTestId("panel-margin-input")).toBeVisible();
     expect(screen.getByTestId("panel-sale-total").textContent).not.toBe("");
     expect(screen.getByTestId("panel-profit-total").textContent).not.toBe("");
     expect(screen.getByTestId("panel-cost-total").textContent).not.toBe("");
+    // 패널 문구는 모두 일본어다.
+    expect(screen.getByText("原価（1個）")).toBeVisible();
+    expect(screen.getByText("原価合計")).toBeVisible();
+    expect(screen.getByText("販売価格合計（税抜）")).toBeVisible();
+    expect(screen.getByText("利益（1個）")).toBeVisible();
+    expect(screen.getByText("利益合計")).toBeVisible();
+    expect(screen.getByLabelText("利益率")).toBeVisible();
+    expect(screen.getByText("自動値に戻す")).toBeVisible();
+    // 한국어 문구가 화면에 남지 않는다.
+    expect(screen.queryByText("원가 개당")).toBeNull();
+    expect(screen.queryByText("자동값으로")).toBeNull();
+    expect(screen.queryByLabelText("판매가 개당")).toBeNull();
+  });
+
+  it("shows a manual badge while values differ from the automatic calculation", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+    expect(screen.queryByTestId("panel-manual-badge")).toBeNull();
+
+    await user.type(screen.getByTestId("panel-margin-input"), "30");
+    await user.tab();
+    expect(screen.getByTestId("panel-manual-badge")).toHaveTextContent("手動");
+
+    await user.click(screen.getByTestId("panel-reset-auto"));
+    await waitFor(() => expect(screen.queryByTestId("panel-manual-badge")).toBeNull());
+  });
+
+  it("warns in red when the sale price is at or below cost", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+    expect(screen.queryByTestId("panel-warning")).toBeNull();
+
+    // 원가보다 낮은 판매 단가 → 빨간 경고.
+    await user.clear(screen.getByTestId("panel-price-input"));
+    await user.type(screen.getByTestId("panel-price-input"), "1");
+    await user.tab();
+    const warning = screen.getByTestId("panel-warning");
+    expect(warning).toBeVisible();
+    expect(warning.className).toMatch(/warning/);
+
+    // 이익률 0% 입력도 원가=판매가 경고.
+    await user.clear(screen.getByTestId("panel-margin-input"));
+    await user.type(screen.getByTestId("panel-margin-input"), "0");
+    await user.tab();
+    expect(screen.getByTestId("panel-warning")).toBeVisible();
+
+    await user.click(screen.getByTestId("panel-reset-auto"));
+    await waitFor(() => expect(screen.queryByTestId("panel-warning")).toBeNull());
+  });
+
+  it("keeps raw typing in the inputs and commits only on blur", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+
+    // 타이핑 중에는 친 글자가 그대로 남는다(재형식화·커서 점프 없음).
+    const marginInput = screen.getByTestId("panel-margin-input") as HTMLInputElement;
+    await user.clear(marginInput);
+    await user.type(marginInput, "40.5");
+    // 타이핑 중: 친 글자 그대로(40.5), 재형식화 없음.
+    expect(marginInput.value).toBe("40.5");
+    await user.tab();
+    await waitFor(() => {
+      // blur 확정 후: 입력 칸은 반영된 실제 이익률로, 표시도 40.6%대.
+      expect((screen.getByTestId("panel-margin-input") as HTMLInputElement).value).toBe("40.61");
+      expect(screen.getByTestId("panel-margin-display").textContent).toContain("40.6");
+    });
+
+    const priceInput = screen.getByTestId("panel-price-input") as HTMLInputElement;
+    await user.clear(priceInput);
+    await user.type(priceInput, "61.4");
+    expect(priceInput.value).toBe("61.4");
+    await user.tab();
+    await waitFor(() => {
+      expect((screen.getByTestId("panel-price-input") as HTMLInputElement).value).toBe("61.4");
+      // 61.4엔 × 10,000장 = 614,000엔
+      expect(screen.getByTestId("panel-sale-total").textContent).toContain("614,000");
+    });
   });
 
   it("recomputes the sale price immediately when the margin is edited", async () => {

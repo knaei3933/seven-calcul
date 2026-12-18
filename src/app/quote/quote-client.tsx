@@ -172,6 +172,8 @@ const automaticPriceDisplay = {
   grandTotalDisplay: "",
 };
 
+const MANUAL_DISPLAY_KEYS = Object.keys(automaticPriceDisplay) as QuoteFormStringKey[];
+
 class QuotationPdfError extends Error {}
 
 async function fetchBinary(url: string): Promise<ArrayBuffer | null> {
@@ -1847,6 +1849,12 @@ export default function PrintableQuotationPage({
     const profitTotal = subtotal.minus(costTotal);
     const marginPercent = salePricePerPiece.gt(0) ? profitPerPiece.div(salePricePerPiece).times(100) : D(0);
     const plainPanelNumber = (value: Decimal, digits = 2) => value.toDecimalPlaces(digits, Decimal.ROUND_HALF_UP).toString();
+    // 「自動値に戻す」で消える表示系上書きが1つでもあれば手動状態として表示する。
+    const isManual = MANUAL_DISPLAY_KEYS.some((key) => {
+      const value = form[key];
+      return typeof value === "string" && value.trim() !== "";
+    });
+    const hasNoProfit = profitTotal.lte(0) || marginPercent.lte(0);
     return {
       quantity,
       costPerPiece,
@@ -1856,6 +1864,8 @@ export default function PrintableQuotationPage({
       profitPerPiece,
       profitTotal,
       marginPercent,
+      isManual,
+      hasNoProfit,
       priceText: plainPanelNumber(salePricePerPiece),
       marginText: plainPanelNumber(marginPercent),
     };
@@ -1890,6 +1900,12 @@ export default function PrintableQuotationPage({
     const raw = panelMarginDraft;
     setPanelMarginDraft(null);
     commitPanelMargin(raw);
+  };
+
+  const resetPanelToAutomatic = () => {
+    setPanelPriceDraft(null);
+    setPanelMarginDraft(null);
+    resetToAutomaticPricing();
   };
 
   const recalculateCurrentPrices = async () => {
@@ -2557,20 +2573,25 @@ export default function PrintableQuotationPage({
             ) : null}
             {saveError ? <p className="error" role="alert" data-testid="save-error">{saveError}</p> : null}
             {salePanel ? (
-              <section className="sale-adjust-panel" data-testid="sale-adjust-panel" aria-label="원가·판매가 조정">
-                <dl className="sale-adjust-grid">
-                  <div><dt>원가 개당</dt><dd data-testid="panel-cost-per-piece">{moneyDisplay(salePanel.costPerPiece.toString(), undefined, 2)}</dd></div>
-                  <div><dt>원가 총</dt><dd data-testid="panel-cost-total">{moneyDisplay(salePanel.costTotal.toString())}</dd></div>
-                  <div><dt>판매가 총 (세전)</dt><dd data-testid="panel-sale-total">{moneyDisplay(salePanel.subtotal.toString())}</dd></div>
-                  <div><dt>이익 개당</dt><dd data-testid="panel-profit-per-piece">{moneyDisplay(salePanel.profitPerPiece.toString(), undefined, 2)}</dd></div>
-                  <div><dt>이익 총</dt><dd data-testid="panel-profit-total">{moneyDisplay(salePanel.profitTotal.toString())}</dd></div>
-                  <div><dt>이익률</dt><dd data-testid="panel-margin-display">{salePanel.marginPercent.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString()}%</dd></div>
-                </dl>
-                <div className="sale-adjust-inputs">
-                  <label>판매가 개당 <input data-testid="panel-price-input" aria-label="판매가 개당" inputMode="decimal" value={panelPriceDraft ?? salePanel.priceText} onChange={(event) => setPanelPriceDraft(event.target.value)} onBlur={commitPanelPriceDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
-                  <label>이익률 (%) <input data-testid="panel-margin-input" aria-label="이익률" inputMode="decimal" value={panelMarginDraft ?? salePanel.marginText} onChange={(event) => setPanelMarginDraft(event.target.value)} onBlur={commitPanelMarginDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
-                  <button className="button secondary small" type="button" data-testid="panel-reset-auto" onClick={resetToAutomaticPricing}>자동값으로</button>
+              <section className="sale-adjust-panel" data-testid="sale-adjust-panel" aria-label="原価・販売価格の確認">
+                <div className="sale-adjust-body">
+                  <dl className="sale-adjust-grid">
+                    <div><dt>原価（1個）</dt><dd data-testid="panel-cost-per-piece">{moneyDisplay(salePanel.costPerPiece.toString(), undefined, 2)}</dd></div>
+                    <div><dt>販売価格合計（税抜）</dt><dd data-testid="panel-sale-total">{moneyDisplay(salePanel.subtotal.toString())}</dd></div>
+                    <div><dt>利益（1個）</dt><dd data-testid="panel-profit-per-piece" className={salePanel.hasNoProfit ? "sale-adjust-loss" : undefined}>{moneyDisplay(salePanel.profitPerPiece.toString(), undefined, 2)}</dd></div>
+                    <div><dt>原価合計</dt><dd data-testid="panel-cost-total">{moneyDisplay(salePanel.costTotal.toString())}</dd></div>
+                    <div><dt>利益合計</dt><dd data-testid="panel-profit-total" className={salePanel.hasNoProfit ? "sale-adjust-loss" : undefined}>{moneyDisplay(salePanel.profitTotal.toString())}</dd></div>
+                    <div><dt>利益率</dt><dd data-testid="panel-margin-display">{salePanel.marginPercent.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toString()}%{salePanel.isManual ? <span className="sale-adjust-manual" data-testid="panel-manual-badge">手動</span> : null}</dd></div>
+                  </dl>
+                  <div className="sale-adjust-inputs">
+                    <label className="sale-adjust-field"><span>販売単価</span><input data-testid="panel-price-input" aria-label="販売単価" inputMode="decimal" value={panelPriceDraft ?? salePanel.priceText} onChange={(event) => setPanelPriceDraft(event.target.value)} onBlur={commitPanelPriceDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                    <label className="sale-adjust-field"><span>利益率（%）</span><input data-testid="panel-margin-input" aria-label="利益率" inputMode="decimal" value={panelMarginDraft ?? salePanel.marginText} onChange={(event) => setPanelMarginDraft(event.target.value)} onBlur={commitPanelMarginDraft} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} /></label>
+                    <button className="button secondary small" type="button" data-testid="panel-reset-auto" onClick={resetPanelToAutomatic}>自動値に戻す</button>
+                  </div>
                 </div>
+                {salePanel.hasNoProfit ? (
+                  <p className="sale-adjust-warning" role="alert" data-testid="panel-warning">利益が0以下です。販売単価を原価（{moneyDisplay(salePanel.costPerPiece.toString(), undefined, 2)}）以上にしてください。</p>
+                ) : null}
               </section>
             ) : null}
             {issueSuccessMessage ? (

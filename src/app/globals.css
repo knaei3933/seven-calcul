@@ -4466,3 +4466,21 @@ body[data-quote-print-measure="1"] .sheet-footer { margin-top: 3mm; }
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* 販売価格確認パネル（見積書発行ヘッダーの小型カード） */
+.sale-adjust-panel { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; background: var(--card-bg, #fff); }
+.sale-adjust-body { display: flex; align-items: flex-start; gap: 18px; flex-wrap: wrap; }
+.sale-adjust-grid { display: grid; grid-template-columns: repeat(3, auto); gap: 4px 22px; margin: 0; }
+.sale-adjust-grid > div { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.sale-adjust-grid dt { color: var(--muted, #5f6368); font-size: 12px; }
+.sale-adjust-grid dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; }
+.sale-adjust-grid dd.sale-adjust-loss { color: #c62828; }
+.sale-adjust-manual { border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 600; padding: 0 8px; line-height: 18px; color: var(--muted, #5f6368); background: var(--chip-bg, #f1f3f4); }
+.sale-adjust-inputs { display: flex; align-items: flex-end; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+.sale-adjust-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted, #5f6368); }
+.sale-adjust-field input { border: 1px solid var(--line); border-radius: 8px; font: inherit; padding: 6px 10px; width: 120px; min-height: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.sale-adjust-warning { margin: 0; color: #c62828; font-size: 12px; font-weight: 600; }
+@media (max-width: 1100px) {
+  .sale-adjust-inputs { margin-left: 0; }
+  .sale-adjust-grid { grid-template-columns: repeat(2, auto); }
+}
