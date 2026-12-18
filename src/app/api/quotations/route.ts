@@ -17,6 +17,7 @@ import {
 } from "@/lib/quotation-store";
 import { readCalculationChecklistSnapshot, type CalculationChecklistSnapshot } from "@/lib/calculation-checklist";
 import { calculatePouchCost, type CalculationInput, type CostResult } from "@/lib/calculation";
+import { canonicalize } from "@/lib/canonical-json";
 import { isCalculationRequest } from "@/lib/calculation-provenance";
 import {
   digitalFilmPricesHash,
@@ -306,17 +307,43 @@ async function verifyDigitalIssuance(
   }
   let pricesHash = digitalFilmPricesHash(submitted.parameters?.filmUnitPrices);
   const revisionOf = typeof input.payload.revisionOf === "string" ? input.payload.revisionOf.trim() : "";
-  // 구버전 식 재검증 허용 여부는 서버 DB 에 저장된 원본 기록이 있을 때만 닫힌다(N-H2).
+  // 구버전 식 재검증(N-H2)은 다음을 모두 만족할 때만 허용한다:
+  //  ① 요청자가 원본 기록에 대해 소유자 워크플로 권한이 있다.
+  //  ② 제출한 resultHash 와 calculationRequest 가 원본에 저장된 것과 같다(사양·수량 무변경).
+  //  ③ 원본이 현행 식 이전의 기록이다 — 서버가 저장 원본의 요청을 현행 식으로 재계산해
+  //     저장 해시와 비교해 판정한다(클라이언트 문자열은 사용하지 않는다).
+  const master = await resolveCurrentFilmUnitPrices();
+  const masterHash = digitalFilmPricesHash(master);
+  let filmFormula: FilmFormulaOptions | undefined;
   const originalRecord = revisionOf ? await getQuotationByNumber(revisionOf) : null;
-  const filmFormula: FilmFormulaOptions | undefined = originalRecord
-    ? { legacy: true, calculationVersion: originalRecord.calculationVersion }
-    : undefined;
+  if (originalRecord) {
+    // revisionOf 로 참조되는 원본은 소유자 워크플로 권한이 있어야 한다(N-H2: 남의 원본 참조 금지).
+    const authorizedForOriginal = canPerformOwnerWorkflowAction(user, originalRecord)
+      || canMutateQuotation(user, originalRecord);
+    // 옛 식 재시도는 「제출한 resultHash·calculationRequest 가 원본에 저장된 것과 같을 때」만
+    // 열고, 원본이 현행 식으로 재현되는 기록이면 구 식을 허용하지 않는다(서버 판정).
+    const originalRequest = originalRecord.payload.calculationRequest;
+    const sameRequest = isCalculationRequest(originalRequest)
+      && isCalculationRequest(submitted)
+      && canonicalize(submitted) === canonicalize(originalRequest);
+    const sameResult = input.resultHash === originalRecord.resultHash;
+    if (sameRequest && sameResult && authorizedForOriginal) {
+      const currentRecalcHash = calculatePouchCost(originalRequest).audit.resultJsonSha256;
+      if (currentRecalcHash !== originalRecord.resultHash) {
+        filmFormula = { legacy: true, calculationVersion: originalRecord.calculationVersion };
+      }
+    } else if (!authorizedForOriginal && pricesHash && pricesHash === masterHash) {
+      // 읽기 권한조차 없는 사용자가 현행 마스터 단가표로 남의 원본을 revisionOf 로 걸어
+      // 검증을 통과시키려는 사칭은 400. 읽을 수 있는 사용자(예: 다른 회사 관리자)는
+      // 기존 판매 예외 범위·단가 복원 권한 검사(409)를 그대로 통과한다.
+      if (!canReadQuotation(user, originalRecord)) return invalidCalculationProvenance();
+    }
+  }
+
   if (!pricesHash && (!revisionOf || submitted.parameters?.filmUnitPrices != null)) {
     return invalidCalculationProvenance(submitted.parameters?.filmUnitPrices == null ? recalculateMessage : undefined);
   }
 
-  const master = await resolveCurrentFilmUnitPrices();
-  const masterHash = digitalFilmPricesHash(master);
   if (!masterHash) throw new Error("invalid_digital_film_master");
   let request = submitted;
   let pricing: Record<string, unknown>;

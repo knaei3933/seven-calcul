@@ -1794,6 +1794,10 @@ export default function PrintableQuotationPage({
   };
   const totals = calculateTotals(form);
   const shownTotals = calculateShownTotals(form, totals);
+  // 세금을 설정 세율의 계산과 다르게 손으로 넣으면 발행 전에 이유를 보여 준다(낮음2: 금액 규칙은 그대로).
+  const manualTaxValue = parseDecimal(form.taxDisplay);
+  const taxRateMismatch = Boolean(shownTotals && totals && manualTaxValue !== null
+    && !manualTaxValue.eq(quotationSalesTax(D(shownTotals.subtotal), totals.taxRate)));
 
   const automaticDigitalSale = () => {
     // 履歴の保存済み表示値も、自動計算値と一致すれば承認は不要。
@@ -1944,6 +1948,32 @@ export default function PrintableQuotationPage({
     try {
       const { filmUnitPrices: _oldPrices, ...parameters } = digitalRequest?.parameters ?? {};
       const request = digitalRequest ? { ...digitalRequest, parameters } : undefined;
+      if (request) {
+        // 수량 편집 뒤 재계산은 사용자가 친 수량으로 서버에 보낸다(낮음1: 저장 요청의 옛 수량으로 되돌리지 않음).
+        const editedQuantity = D(form.quantity);
+        const previousQuantity = D(request.quantity);
+        if (editedQuantity.gt(0) && !editedQuantity.eq(previousQuantity)) {
+          request.quantity = editedQuantity.toString();
+          const skuQuantities = request.spec?.skuQuantities;
+          if (Array.isArray(skuQuantities) && skuQuantities.length > 0) {
+            const previousTotal = skuQuantities.reduce((acc, q) => acc.plus(q), D(0));
+            if (previousTotal.gt(0)) {
+              let assigned = D(0);
+              const nextSkuQuantities = skuQuantities.map((q, index) => {
+                if (index === skuQuantities.length - 1) {
+                  const residual = editedQuantity.minus(assigned);
+                  return residual.gt(0) ? residual.toString() : "0";
+                }
+                const share = D(q).times(editedQuantity).div(previousTotal).toDecimalPlaces(0, Decimal.ROUND_DOWN);
+                assigned = assigned.plus(share);
+                return share.toString();
+              });
+              // shallow copy 안전: 원본 spec 객체를 훼손하지 않게 새로 만든다.
+              request.spec = { ...request.spec, skuQuantities: nextSkuQuantities };
+            }
+          }
+        }
+      }
       const response = await fetch("/api/calculate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2555,6 +2585,11 @@ export default function PrintableQuotationPage({
             </div>
           </div>
           <div className="quote-header-meta">
+            {taxRateMismatch ? (
+              <p className="header-alert" role="alert" data-testid="tax-rate-warning">
+                税額が{formatNumber(Number(form.taxRatePercent), 0)}%の計算と異なります。小計×税率の自動計算値に戻すまで、発行時の承認が拒否されることがあります。
+              </p>
+            ) : null}
             {digitalDraftNeedsRecalculation ? (
               <div className="header-alert" role="alert" data-testid="digital-recalculation-warning">
                 {missingDigitalChecklist

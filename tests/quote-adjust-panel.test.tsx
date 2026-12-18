@@ -329,6 +329,68 @@ describe("sale panel freeze and reissue consistency", () => {
     void priceAfterMargin;
   });
 
+  it("recalculates with the edited quantity when 現行の単価で再計算 is clicked (낮음1)", async () => {
+    const user = userEvent.setup();
+    const { calculatePouchCost } = await import("@/lib/calculation");
+    // 「現行の単価で再計算」 버튼은 재계산 필요 상태(digitalDraftNeedsRecalculation)에서 나타난다:
+    // 초안의 filmUnitPrices 를 제거해 그 상태로 시작한다.
+    const staleDraft = digitalDraft();
+    staleDraft.calculationRequest = {
+      ...staleDraft.calculationRequest!,
+      parameters: { ...defaultParameters, filmUnitPrices: undefined } as never,
+    };
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(staleDraft));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+    await waitFor(() => expect(screen.getByRole("button", { name: "現行の単価で再計算" })).toBeVisible());
+
+    // 수량 편집(가격 카드의 数量 칸): 10,000 → 20,000.
+    const quantityCell = screen.getAllByLabelText("数量")[0]!;
+    await user.clear(quantityCell);
+    await user.type(quantityCell, "20000");
+    await user.tab();
+
+    // 현행 식·편집后的 수량으로 서버가 재계산한 결과를 돌려주는 모의 /api/calculate
+    const calculateBodies: CalculationInput[] = [];
+    global.fetch = vi.fn(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as CalculationInput;
+      calculateBodies.push(body);
+      const result = calculatePouchCost(body);
+      return new Response(JSON.stringify({ result }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    await user.click(await screen.findByRole("button", { name: "現行の単価で再計算" }));
+    await waitFor(() => {
+      // 재계산 후에도 입력한 수량(20,000)이 유지된다(말없이 10,000 으로 되돌리지 않음).
+      expect((screen.getAllByLabelText("数量")[0] as HTMLElement).textContent).toContain("20,000");
+    }, { timeout: 10000 });
+    // 재계산 요청은 사용자가 편집한 수량(20,000)으로 서버에 보내야 한다.
+    const recalcBody = calculateBodies.at(-1)!;
+    expect(recalcBody.quantity).toBe("20000");
+    const skuSum = (recalcBody.spec.skuQuantities ?? []).reduce((acc, q) => acc.plus(q), D(0));
+    expect(skuSum.toString()).toBe(D(recalcBody.quantity).toString());
+  });
+
+  it("warns when a manually edited tax differs from the rate-based calculation (낮음2)", async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
+    render(<QuotePage />);
+    await waitFor(() => expect(screen.getByTestId("sale-adjust-panel")).toBeVisible());
+
+    // 자동 계산 세금일 때는 경고가 없다.
+    expect(screen.queryByTestId("tax-rate-warning")).not.toBeInTheDocument();
+
+    // 세금을 10% 계산과 다르게 손으로 넣으면 발행 버튼 옆에 이유가 보인다.
+    const taxCell = screen.getByLabelText("消費税");
+    await user.clear(taxCell);
+    await user.type(taxCell, "42001");
+    await user.tab();
+
+    const warning = screen.getByTestId("tax-rate-warning");
+    expect(warning).toBeVisible();
+    expect(warning).toHaveTextContent("税額が10%の計算と異なります");
+  });
+
   it("sends the typed film amount as displayed instead of the clamped value", async () => {
     const user = userEvent.setup();
     sessionStorage.setItem("pouch-quotation-draft-v1", JSON.stringify(digitalDraft()));
